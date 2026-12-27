@@ -943,6 +943,17 @@ def main(*, wake_on_start: bool = False) -> None:
                         events.put(("lidarr_api_diagnostics", diagnostics))
             except Exception:
                 events.put(("lidarr_setup_error", traceback.format_exc()))
+                # Initial registration can fail while Lidarr validates the Custom Script.
+                # Retrieve its process output here as well as after an explicit Test failure.
+                try:
+                    diagnostics = get_lidarr_script_diagnostics(connection)
+                except Exception as diagnostic_error:
+                    events.put((
+                        "lidarr_api_diagnostics",
+                        f"Could not retrieve Lidarr's own logs after setup failed: {diagnostic_error}",
+                    ))
+                else:
+                    events.put(("lidarr_api_diagnostics", diagnostics))
         threading.Thread(target=worker, daemon=True).start()
 
     lidarr_test_button.configure(command=start_lidarr_test)
