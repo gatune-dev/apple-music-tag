@@ -758,6 +758,12 @@ def main(*, wake_on_start: bool = False) -> None:
             if not imported_album.track_paths:
                 continue
             folder_key = str(imported_album.track_paths[0].parent.resolve()).casefold()
+            events.put((
+                "lidarr_import_log",
+                f"Detected Lidarr import for album ID {imported_album.album_id}: "
+                f"{len(imported_album.track_paths)} audio file(s) across "
+                f"{len(imported_album.event_ids)} import event(s).",
+            ))
             existing = lidarr_pending_imports.get(folder_key)
             if existing is None:
                 lidarr_pending_imports[folder_key] = imported_album
