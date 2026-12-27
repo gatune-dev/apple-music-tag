@@ -165,6 +165,7 @@ def main() -> None:
         check_lidarr_connection,
         ensure_lidarr_custom_script,
         test_lidarr_custom_script,
+        remove_lidarr_custom_script,
     )
 
     root = tk.Tk()
@@ -428,6 +429,13 @@ def main() -> None:
         command=lambda: start_lidarr_setup(),
     )
     lidarr_setup_button.pack(side="left", padx=(8, 0))
+    lidarr_remove_button = ttk.Button(
+        lidarr_primary_actions,
+        text="Remove integration",
+        state="disabled",
+        command=lambda: start_lidarr_removal(),
+    )
+    lidarr_remove_button.pack(side="left", padx=(8, 0))
     ttk.Button(
         lidarr_primary_actions,
         text="Detect Lidarr again",
@@ -587,6 +595,32 @@ def main() -> None:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def start_lidarr_removal() -> None:
+        connection = active_lidarr["connection"]
+        if connection is None or not active_lidarr["connected"]:
+            lidarr_status.set("Connect to Lidarr successfully before removing the integration.")
+            return
+        if not messagebox.askyesno(
+            "Remove Nova Tag integration",
+            "Remove only the 'Nova Tag (managed)' Custom Script connection from Lidarr? "
+            "Other Lidarr connections and all music files will be left untouched.",
+            parent=root,
+        ):
+            return
+        lidarr_remove_button.configure(state="disabled")
+        lidarr_setup_button.configure(state="disabled")
+        lidarr_status.set("Removing Nova Tag's managed Lidarr connection…")
+        append_lidarr_log("User requested removal of the Nova Tag managed Lidarr connection.")
+
+        def worker() -> None:
+            try:
+                result = remove_lidarr_custom_script(connection)
+                events.put(("lidarr_removal_result", result))
+            except Exception:
+                events.put(("lidarr_removal_error", traceback.format_exc()))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def start_lidarr_setup() -> None:
         connection = active_lidarr["connection"]
         if connection is None or not active_lidarr["connected"]:
@@ -649,6 +683,9 @@ def main() -> None:
                     lidarr_setup_button.configure(
                         state="normal" if result.success and lidarr_script_path.is_file() else "disabled"
                     )
+                    lidarr_remove_button.configure(
+                        state="normal" if result.success else "disabled"
+                    )
                     if result.success:
                         details = f"Lidarr version {result.version}"
                         append_lidarr_log(f"Detected Lidarr version: {result.version}")
@@ -692,6 +729,26 @@ def main() -> None:
                     lidarr_setup_button.configure(state="normal")
                     lidarr_status.set("Integration setup failed. See the diagnostic log.")
                     append_lidarr_log("Integration setup encountered an unexpected exception.")
+                    append_lidarr_log(event[1])
+                elif event[0] == "lidarr_removal_result":
+                    result = event[1]
+                    lidarr_status.set(result.message)
+                    append_lidarr_log(result.message)
+                    lidarr_remove_button.configure(
+                        state="normal" if active_lidarr["connected"] and not result.removed else "disabled"
+                    )
+                    lidarr_setup_button.configure(
+                        state="normal" if active_lidarr["connected"] and lidarr_script_path.is_file() else "disabled"
+                    )
+                    if result.removed:
+                        active_lidarr["notification_id"] = None
+                elif event[0] == "lidarr_removal_error":
+                    lidarr_status.set("Could not remove the integration. See the diagnostic log.")
+                    lidarr_remove_button.configure(state="normal")
+                    lidarr_setup_button.configure(
+                        state="normal" if active_lidarr["connected"] and lidarr_script_path.is_file() else "disabled"
+                    )
+                    append_lidarr_log("Integration removal encountered an unexpected exception.")
                     append_lidarr_log(event[1])
                 elif event[0] == "finished":
                     result, error, was_preview = event[1:]
