@@ -183,99 +183,189 @@ def _run_ffmpeg(command: list[str]) -> None:
     )
 
 
-def _validate_animation(ffprobe: str, path: Path, expected_codec: str) -> None:
-    result = subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+_MAX_WEBP_BYTES = 20 * 1024 * 1024
+_MIN_WEBP_SHORT_EDGE = 640
+_WEBP_MAX_LONG_EDGES = (1024, 900, 800, 720, 640)
+_WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6), (55, 6), (50, 6))
+
+
+def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
+    result = subprocess.run(
         [
-            ffprobe,
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
+            ffprobe, "-v", "error", "-select_streams", "v:0",
             "-show_frames",
             "-show_entries",
-            "stream=codec_name,width,height:frame=media_type",
-            "-of",
-            "json",
-            str(path),
+            "stream=codec_name,width,height,duration:format=duration:"
+            "frame=media_type,best_effort_timestamp_time,pkt_duration_time",
+            "-of", "json", str(path),
         ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=60,
+        check=True, capture_output=True, text=True, timeout=120,
     )
     payload: Any = json.loads(result.stdout)
     streams = payload.get("streams", []) if isinstance(payload, Mapping) else []
     frames = payload.get("frames", []) if isinstance(payload, Mapping) else []
     if not streams or not isinstance(streams[0], Mapping):
-        raise RuntimeError(
-            "FFprobe could not find a decodable video stream in the animated cover."
-        )
-    stream = streams[0]
-    if stream.get("codec_name") != expected_codec:
-        raise RuntimeError(
-            f"Expected animated {expected_codec} output; FFprobe found "
-            f"{stream.get('codec_name')!r}."
-        )
+        raise RuntimeError("FFprobe could not find a video stream.")
+    stream = dict(streams[0])
     if not isinstance(frames, list) or len(frames) < 2:
+        raise RuntimeError("Animated cover must contain at least two frames.")
+    stream["frames"] = frames
+    format_data = payload.get("format", {})
+    duration_value = stream.get("duration")
+    if duration_value in (None, "N/A") and isinstance(format_data, Mapping):
+        duration_value = format_data.get("duration")
+    try:
+        duration = float(duration_value)
+    except (TypeError, ValueError) as error:
+        raise RuntimeError("Could not determine animated-cover duration.") from error
+    if duration <= 0:
+        raise RuntimeError("Animated-cover duration must be positive.")
+    stream["duration_seconds"] = duration
+    return stream
+
+
+def _validate_animation(
+    ffprobe: str,
+    path: Path,
+    expected_codec: str,
+    *,
+    expected_frames: int | None = None,
+    expected_duration: float | None = None,
+    max_bytes: int = _MAX_WEBP_BYTES,
+) -> dict[str, Any]:
+    if not path.is_file():
+        raise RuntimeError("The animated-cover encoder produced no output file.")
+    size = path.stat().st_size
+    if size < 128:
+        raise RuntimeError("The animated cover is unexpectedly small or empty.")
+    if size > max_bytes:
         raise RuntimeError(
-            f"Animated cover decoded only {len(frames) if isinstance(frames, list) else 0} "
-            "frames; at least two are required."
+            f"Animated WebP is {size / 1024 / 1024:.2f} MiB; "
+            f"the maximum is {max_bytes / 1024 / 1024:.0f} MiB."
         )
-    width, height = stream.get("width"), stream.get("height")
+    probe = _probe_video(ffprobe, path)
+    if probe.get("codec_name") != expected_codec:
+        raise RuntimeError(
+            f"Expected animated {expected_codec} output; "
+            f"FFprobe found {probe.get('codec_name')!r}."
+        )
+    width, height = probe.get("width"), probe.get("height")
     if (
-        not isinstance(width, int)
-        or not isinstance(height, int)
-        or width < 1
-        or height < 1
-        or width > 1024
-        or height > 1024
+        not isinstance(width, int) or not isinstance(height, int)
+        or width < 1 or height < 1 or width > 1024 or height > 1024
     ):
         raise RuntimeError(
             f"Animated cover dimensions are invalid or exceed 1024 px: "
             f"{width!r}x{height!r}."
         )
-    size = path.stat().st_size
-    if size < 128:
-        raise RuntimeError("The animated cover is unexpectedly small or empty.")
+    frames = len(probe["frames"])
+    if expected_frames is not None and frames != expected_frames:
+        raise RuntimeError(
+            f"Animation frame count changed from {expected_frames} to {frames}."
+        )
+    if expected_duration is not None and abs(
+        probe["duration_seconds"] - expected_duration
+    ) > 0.10:
+        raise RuntimeError(
+            "Animation duration changed during conversion "
+            f"({expected_duration:.3f}s to {probe['duration_seconds']:.3f}s)."
+        )
+    return probe
 
 
-def _convert_to_webp(ffmpeg: str, ffprobe: str, source: Path, target: Path) -> None:
-    """Create a high-quality WebP with bounded duration, dimensions, and size."""
-    _run_ffmpeg(
-        [
-            ffmpeg,
-            "-nostdin",
-            "-v",
-            "error",
-            "-y",
-            "-i",
-            str(source),
-            "-map",
-            "0:v:0",
-            "-an",
-            "-t",
-            "30",
-            "-vf",
-            "scale='min(1024,iw)':-2:flags=lanczos",
-            "-fps_mode",
-            "passthrough",
-            "-loop",
-            "0",
-            "-c:v",
-            "libwebp_anim",
-            "-quality",
-            "90",
-            "-compression_level",
-            "4",
-            "-fs",
-            str(18 * 1024 * 1024),
-            str(target),
-        ]
-    )
-    # Keep successful FFmpeg output even when FFprobe labels its codec "webp_anim".
-    # The user will inspect playback before any codec/container rewrite is considered.
-    if not target.is_file():
-        raise RuntimeError("FFmpeg did not produce the animated-cover output file.")
+def _webp_dimensions(source_width: int, source_height: int, max_long_edge: int) -> tuple[int, int]:
+    short_edge = min(source_width, source_height)
+    long_edge = max(source_width, source_height)
+    minimum_short_edge = min(_MIN_WEBP_SHORT_EDGE, short_edge)
+    minimum_long_edge = round(minimum_short_edge * long_edge / short_edge)
+    target_long_edge = max(minimum_long_edge, min(long_edge, max_long_edge))
+    scale = target_long_edge / long_edge
+    width = max(1, int(source_width * scale))
+    height = max(1, int(source_height * scale))
+    # WebP's encoder works most reliably with even dimensions.
+    width -= width % 2
+    height -= height % 2
+    return max(1, width), max(1, height)
+
+
+def _conversion_attempts(source_width: int, source_height: int) -> list[tuple[int, int, int, int]]:
+    attempts: list[tuple[int, int, int, int]] = []
+    seen: set[tuple[int, int, int, int]] = set()
+    for quality, effort in _WEBP_QUALITY_EFFORT:
+        width, height = _webp_dimensions(source_width, source_height, 1024)
+        attempt = (quality, effort, width, height)
+        if attempt not in seen:
+            attempts.append(attempt)
+            seen.add(attempt)
+    for max_edge in _WEBP_MAX_LONG_EDGES[1:]:
+        width, height = _webp_dimensions(source_width, source_height, max_edge)
+        for quality, effort in ((60, 6), (50, 6)):
+            attempt = (quality, effort, width, height)
+            if attempt not in seen:
+                attempts.append(attempt)
+                seen.add(attempt)
+    return attempts
+
+
+def _convert_to_webp(
+    ffmpeg: str,
+    ffprobe: str,
+    source: Path,
+    target: Path,
+    *,
+    progress_fn: Callable[[str], None] | None = None,
+) -> None:
+    """Retry lossy WebP encodes until a fully validated file fits the hard limit."""
+    source_probe = _probe_video(ffprobe, source)
+    source_width, source_height = source_probe.get("width"), source_probe.get("height")
+    if not isinstance(source_width, int) or not isinstance(source_height, int):
+        raise RuntimeError("The original motion video has invalid dimensions.")
+    source_frames = len(source_probe["frames"])
+    source_duration = source_probe["duration_seconds"]
+    attempts = _conversion_attempts(source_width, source_height)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    last_error: Exception | None = None
+    with tempfile.TemporaryDirectory(prefix=".webp-attempt-", dir=target.parent) as temp_dir:
+        temp_root = Path(temp_dir)
+        for index, (quality, effort, width, height) in enumerate(attempts, start=1):
+            candidate = temp_root / f"candidate-{index}.webp"
+            if progress_fn is not None:
+                progress_fn(
+                    f"Optimising animated cover (attempt {index}/{len(attempts)}; "
+                    f"quality {quality}; {width}×{height})…"
+                )
+            command = [
+                ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source),
+                "-map", "0:v:0", "-an",
+                "-vf",
+                f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos",
+                "-fps_mode", "passthrough", "-loop", "0",
+                "-c:v", "libwebp_anim", "-lossless", "0",
+                "-quality", str(quality), "-compression_level", str(effort),
+                str(candidate),
+            ]
+            try:
+                _run_ffmpeg(command)
+                _validate_animation(
+                    ffprobe, candidate, "webp",
+                    expected_frames=source_frames,
+                    expected_duration=source_duration,
+                )
+                if candidate.stat().st_size > _MAX_WEBP_BYTES:
+                    raise RuntimeError(
+                        f"Animated WebP exceeds the 20 MiB limit "
+                        f"({candidate.stat().st_size / 1024 / 1024:.2f} MiB)."
+                    )
+                candidate.replace(target)
+                return
+            except (RuntimeError, subprocess.CalledProcessError, OSError) as error:
+                last_error = error
+                candidate.unlink(missing_ok=True)
+        raise RuntimeError(
+            "Could not create a valid animated WebP within the 20 MiB limit "
+            "without reducing the short edge below 640 px. "
+            f"Last attempt: {last_error}"
+        ) from last_error
 
 
 def _source_video_path(album_folder: Path) -> Path:
@@ -491,7 +581,9 @@ def create_animated_cover(
         if progress_fn is not None:
             progress_fn("Converting animated cover… this can take several minutes.")
         webp_path = Path(temp_dir) / "cover-animated.webp"
-        _convert_to_webp(ffmpeg_path, ffprobe_path, source_path, webp_path)
+        _convert_to_webp(
+            ffmpeg_path, ffprobe_path, source_path, webp_path, progress_fn=progress_fn
+        )
         if progress_fn is not None:
             progress_fn("Validating and saving animated cover…")
         destination = folder / "cover-animated.webp"
