@@ -61,9 +61,9 @@ def test_bundled_executable_precedes_user_managed_and_path(monkeypatch, tmp_path
     bundled_exe.write_text("bundled")
     managed_exe.write_text("user managed")
     monkeypatch.setattr(
-        deps, "bundled_dependency_directories", lambda: (bundled.parents[2],)
+        deps, "bundled_dependency_directories", lambda: (bundled.parents[1],)
     )
-    monkeypatch.setattr(deps, "dependency_directory", lambda: managed.parents[2])
+    monkeypatch.setattr(deps, "dependency_directory", lambda: managed.parents[1])
     monkeypatch.setattr(deps.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
     assert deps.resolve_executable("ffmpeg") == str(bundled_exe)
 
