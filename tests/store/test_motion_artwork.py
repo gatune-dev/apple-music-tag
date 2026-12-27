@@ -150,7 +150,16 @@ def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path
     assert list(tmp_path.glob(".webp-attempt-*")) == []
 
 
-def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500)):
+def _valid_webp_loop_fixture(
+    loop_count=0, frame_durations=(500, 500), *, alpha=False
+):
+    flags = 0x02 | (0x10 if alpha else 0)
+    vp8x = (
+        bytes((flags, 0, 0, 0))
+        + (639).to_bytes(3, "little")
+        + (639).to_bytes(3, "little")
+    )
+    extended_header = b"VP8X" + len(vp8x).to_bytes(4, "little") + vp8x
     animation = (
         b"ANIM"
         + (6).to_bytes(4, "little")
@@ -158,15 +167,21 @@ def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500)):
         + loop_count.to_bytes(2, "little")
     )
     frames = b"".join(
-        b"ANMF"
-        + (16).to_bytes(4, "little")
-        + b"\x00" * 12
-        + duration_ms.to_bytes(3, "little")
-        + b"\x00"
+        (
+            b"ANMF"
+            + (25).to_bytes(4, "little")
+            + b"\x00" * 12
+            + duration_ms.to_bytes(3, "little")
+            + b"\x00"
+            + b"VP8 "
+            + (1).to_bytes(4, "little")
+            + b"x"
+            + b"\x00"
+        )
         for duration_ms in frame_durations
     )
     padding = b"JUNK" + (100).to_bytes(4, "little") + b"x" * 100
-    payload = b"WEBP" + animation + frames + padding
+    payload = b"WEBP" + extended_header + animation + frames + padding
     return b"RIFF" + len(payload).to_bytes(4, "little") + payload
 
 def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
@@ -199,16 +214,15 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     motion_artwork._convert_to_webp(ffmpeg, ffprobe, source, target)
     assert target.is_file()
     assert target.stat().st_size <= motion_artwork._MAX_WEBP_BYTES
-    probe = motion_artwork._validate_animation(
-        ffprobe,
+    info = motion_artwork._validate_animation(
         target,
-        "webp",
         expected_frames=4,
         expected_duration=2.0,
+        expected_dimensions=(640, 640),
         expected_frame_durations=[0.5, 0.5, 0.5, 0.5],
     )
-    assert probe["width"] == 640
-    assert probe["height"] == 640
+    assert info["width"] == 640
+    assert info["height"] == 640
 
 
 def test_webp_container_requires_infinite_loop(tmp_path):
@@ -220,44 +234,22 @@ def test_webp_container_requires_infinite_loop(tmp_path):
         motion_artwork._validate_webp_infinite_loop(path)
 
 
-def test_animation_validation_checks_frame_timing_and_transparency(
-    monkeypatch, tmp_path
-):
+def test_animation_validation_checks_frame_timing_and_transparency(tmp_path):
     path = tmp_path / "animated.webp"
-    path.write_bytes(_valid_webp_loop_fixture())
-    monkeypatch.setattr(
-        motion_artwork,
-        "_probe_video",
-        lambda *args: {
-            "codec_name": "webp",
-            "width": 640,
-            "height": 640,
-            "pix_fmt": "yuva420p",
-            "frames": [
-                {"best_effort_timestamp_time": "0.000"},
-                {"best_effort_timestamp_time": "0.500"},
-            ],
-            "duration_seconds": 1.0,
-        },
-    )
+    path.write_bytes(_valid_webp_loop_fixture(alpha=True))
     result = motion_artwork._validate_animation(
-        "ffprobe",
         path,
-        "webp",
         expected_frames=2,
         expected_duration=1.0,
+        expected_dimensions=(640, 640),
         expected_frame_durations=[0.5, 0.5],
         expected_alpha=True,
     )
-    assert result["pix_fmt"] == "yuva420p"
+    assert result["has_alpha"] is True
     with pytest.raises(RuntimeError, match="frame timing changed"):
         motion_artwork._validate_animation(
-            "ffprobe",
-            path,
-            "webp",
-            expected_frame_durations=[0.5, 0.7],
+            path, expected_frame_durations=[0.5, 0.7]
         )
-
 
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
     monkeypatch, tmp_path
@@ -356,22 +348,11 @@ def test_motion_artwork_rejects_non_https_stream_url(monkeypatch):
     assert motion_artwork._motion_hls_url(123, "us") is None
 
 
-def test_animation_validation_rejects_single_frame(monkeypatch, tmp_path):
+def test_animation_validation_rejects_single_frame(tmp_path):
     target = tmp_path / "cover-animated.webp"
     target.write_bytes(_valid_webp_loop_fixture(frame_durations=(1000,)))
-    monkeypatch.setattr(
-        motion_artwork,
-        "_probe_video",
-        lambda *args: {
-            "codec_name": "webp",
-            "width": 512,
-            "height": 512,
-            "frames": [],
-            "duration_seconds": 1.0,
-        },
-    )
     with pytest.raises(RuntimeError, match="at least two"):
-        motion_artwork._validate_animation("ffprobe", target, "webp")
+        motion_artwork._validate_animation(target)
 
 def test_request_bytes_retries_temporary_apple_server_errors(monkeypatch):
     calls = []
