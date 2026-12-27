@@ -519,7 +519,7 @@ def main() -> None:
     copy_script_button.pack(anchor="w", pady=(0, 12))
     ttk.Label(
         lidarr_frame,
-        text="Connection testing is the first setup step. Script installation, service permissions and automation controls are still being built.",
+        text="Install and test registers Nova Tag for Lidarr Release Import and Upgrade events, then asks Lidarr to run a safe script test. No album is processed during setup.",
         wraplength=650,
     ).pack(anchor="w", pady=(22, 0))
 
