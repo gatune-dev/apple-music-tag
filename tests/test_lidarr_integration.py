@@ -64,12 +64,15 @@ def test_lidarr_test_event_logs_runtime_permission_failure(monkeypatch, tmp_path
     assert "access denied to runtime directory" in captured.err
     assert "Traceback" in captured.err
 
-def test_windows_uppercase_environment_keys_are_recognized(monkeypatch):
+def test_windows_uppercase_environment_keys_are_recognized(monkeypatch, tmp_path):
+    from apit.store import dependencies
+
     monkeypatch.setattr(
         lidarr_integration.os,
         "environ",
         {"LIDARR_EVENTTYPE": "Test"},
     )
+    monkeypatch.setattr(dependencies, "app_data_directory", lambda: tmp_path)
     monkeypatch.setattr(lidarr_integration, "_test_runtime_access", lambda: None)
 
     assert lidarr_integration.main() == 0
