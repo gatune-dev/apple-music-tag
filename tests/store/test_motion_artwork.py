@@ -317,6 +317,45 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     assert info["height"] == 640
 
 
+def test_real_ffmpeg_encoder_preserves_non_square_webp_dimensions(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+    source = tmp_path / "source-portrait-ratio.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=1600x901:rate=2:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv444p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    target = tmp_path / "cover-animated.webp"
+    motion_artwork._convert_to_webp(ffmpeg, ffprobe, source, target)
+    info = motion_artwork._validate_animation(
+        target,
+        expected_frames=4,
+        expected_duration=2.0,
+        expected_dimensions=(1137, 640),
+        expected_frame_durations=[0.5, 0.5, 0.5, 0.5],
+    )
+    assert info["width"] == 1137
+    assert info["height"] == 640
+
+
 def test_webp_container_requires_infinite_loop(tmp_path):
     path = tmp_path / "loop.webp"
     path.write_bytes(_valid_webp_loop_fixture())
