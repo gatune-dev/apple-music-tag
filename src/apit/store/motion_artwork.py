@@ -225,8 +225,8 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     if not streams or not isinstance(streams[0], Mapping):
         raise TypeError("FFprobe could not find a video stream.")
     stream = dict(streams[0])
-    if not isinstance(frames, list) or len(frames) < 2:
-        raise RuntimeError("Animated cover must contain at least two frames.")
+    if not isinstance(frames, list):
+        raise TypeError("FFprobe returned invalid video frame metadata.")
     stream["frames"] = frames
     format_data = payload.get("format", {})
     duration_value = stream.get("duration")
@@ -263,12 +263,14 @@ def _has_alpha(pixel_format: Any) -> bool:
     )
 
 
-def _validate_webp_infinite_loop(path: Path) -> None:
-    """Require an infinite animation loop in the WebP ANIM chunk."""
+def _webp_animation_info(path: Path) -> list[float]:
+    """Return ANMF frame durations and require a valid infinite-loop animation."""
     data = path.read_bytes()
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
         raise RuntimeError("Animated WebP has an invalid RIFF/WEBP container.")
     offset = 12
+    loop_count: int | None = None
+    frame_durations: list[float] = []
     while offset + 8 <= len(data):
         chunk_type = data[offset : offset + 4]
         chunk_size = int.from_bytes(data[offset + 4 : offset + 8], "little")
@@ -282,12 +284,26 @@ def _validate_webp_infinite_loop(path: Path) -> None:
             loop_count = int.from_bytes(
                 data[chunk_start + 4 : chunk_start + 6], "little"
             )
-            if loop_count != 0:
-                raise RuntimeError("Animated WebP must loop indefinitely.")
-            return
+        elif chunk_type == b"ANMF":
+            if chunk_size < 16:
+                raise RuntimeError("Animated WebP has an invalid ANMF frame chunk.")
+            duration_ms = int.from_bytes(
+                data[chunk_start + 12 : chunk_start + 15], "little"
+            )
+            frame_durations.append(duration_ms / 1000)
         offset = chunk_end + (chunk_size % 2)
-    raise RuntimeError("Animated WebP is missing its animation loop metadata.")
+    if loop_count is None:
+        raise RuntimeError("Animated WebP is missing its animation loop metadata.")
+    if loop_count != 0:
+        raise RuntimeError("Animated WebP must loop indefinitely.")
+    if len(frame_durations) < 2:
+        raise RuntimeError("Animated cover must contain at least two frames.")
+    return frame_durations
 
+
+def _validate_webp_infinite_loop(path: Path) -> None:
+    """Validate the WebP animation loop and frame chunks."""
+    _webp_animation_info(path)
 
 def _validate_animation(
     ffprobe: str,
@@ -297,7 +313,7 @@ def _validate_animation(
     expected_frames: int | None = None,
     expected_duration: float | None = None,
     expected_dimensions: tuple[int, int] | None = None,
-    expected_timestamps: list[float] | None = None,
+    expected_frame_durations: list[float] | None = None,
     expected_alpha: bool | None = None,
     max_bytes: int = _MAX_WEBP_BYTES,
 ) -> dict[str, Any]:
@@ -332,32 +348,33 @@ def _validate_animation(
             f"Animated cover dimensions changed: expected {expected_dimensions[0]}x"
             f"{expected_dimensions[1]}, got {width}x{height}."
         )
-    frames = len(probe["frames"])
+    frame_durations = _webp_animation_info(path)
+    frames = len(frame_durations)
     if expected_frames is not None and frames != expected_frames:
         raise RuntimeError(
             f"Animation frame count changed from {expected_frames} to {frames}."
         )
     if (
         expected_duration is not None
-        and abs(probe["duration_seconds"] - expected_duration) > 0.10
+        and (
+            abs(probe["duration_seconds"] - expected_duration) > 0.10
+            or abs(sum(frame_durations) - expected_duration) > 0.10
+        )
     ):
         raise RuntimeError(
             "Animation duration changed during conversion "
             f"({expected_duration:.3f}s to {probe['duration_seconds']:.3f}s)."
         )
-    if expected_timestamps is not None:
-        actual_timestamps = _frame_timestamps(probe["frames"])
-        actual_offsets = [
-            timestamp - actual_timestamps[0] for timestamp in actual_timestamps
-        ]
-        expected_offsets = [
-            timestamp - expected_timestamps[0] for timestamp in expected_timestamps
-        ]
-        if len(actual_offsets) != len(expected_offsets) or any(
+    if expected_frame_durations is not None and (
+        len(frame_durations) != len(expected_frame_durations)
+        or any(
             abs(actual - expected) > 0.02
-            for actual, expected in zip(actual_offsets, expected_offsets, strict=True)
-        ):
-            raise RuntimeError("Animation frame timing changed during conversion.")
+            for actual, expected in zip(
+                frame_durations, expected_frame_durations, strict=True
+            )
+        )
+    ):
+        raise RuntimeError("Animation frame timing changed during conversion.")
     if expected_alpha and not _has_alpha(probe.get("pix_fmt")):
         raise RuntimeError("Animated WebP lost source transparency.")
     _validate_webp_infinite_loop(path)
@@ -420,8 +437,18 @@ def _convert_to_webp(
     ):
         raise TypeError("The original motion video has invalid dimensions.")
     source_frames = len(source_probe["frames"])
+    if source_frames < 2:
+        raise RuntimeError("Original motion video must contain at least two frames.")
     source_duration = source_probe["duration_seconds"]
     source_timestamps = _frame_timestamps(source_probe["frames"])
+    source_offsets = [
+        timestamp - source_timestamps[0] for timestamp in source_timestamps
+    ]
+    source_frame_durations = [
+        source_offsets[index + 1] - timestamp
+        for index, timestamp in enumerate(source_offsets[:-1])
+    ]
+    source_frame_durations.append(source_duration - source_offsets[-1])
     source_has_alpha = _has_alpha(source_probe.get("pix_fmt"))
     attempts = _conversion_attempts(source_width, source_height)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -473,7 +500,7 @@ def _convert_to_webp(
                     expected_frames=source_frames,
                     expected_duration=source_duration,
                     expected_dimensions=(width, height),
-                    expected_timestamps=source_timestamps,
+                    expected_frame_durations=source_frame_durations,
                     expected_alpha=source_has_alpha,
                 )
             except (
