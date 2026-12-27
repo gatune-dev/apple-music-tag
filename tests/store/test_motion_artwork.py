@@ -120,6 +120,20 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
     assert all(width <= 480 and height <= 320 for _, _, width, height in small)
 
 
+@pytest.mark.parametrize(
+    ("source_width", "source_height", "expected"),
+    [
+        (1600, 901, (1024, 577)),
+        (2000, 1001, (1024, 513)),
+        (1024, 683, (1024, 683)),
+    ],
+)
+def test_webp_dimensions_match_ffmpeg_aspect_ratio_rounding(
+    source_width, source_height, expected
+):
+    assert motion_artwork._webp_dimensions(source_width, source_height, 1024) == expected
+
+
 def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
