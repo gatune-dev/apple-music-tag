@@ -80,7 +80,7 @@ def discover_lidarr(
     return None
 
 
-def test_lidarr_connection(
+def check_lidarr_connection(
     connection: LidarrConnection,
     *,
     opener: Callable = urlopen,
