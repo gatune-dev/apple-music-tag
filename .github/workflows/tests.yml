@@ -3,6 +3,9 @@
 name: Tests
 
 on:
+  push:
+    branches:
+      - feature/lidarr-integration
   workflow_dispatch:
 
 jobs:
