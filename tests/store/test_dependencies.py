@@ -57,14 +57,13 @@ def test_frozen_app_discovers_embedded_dependency_roots(monkeypatch, tmp_path):
     executable_dir.mkdir()
     extraction_dir.mkdir()
     monkeypatch.setattr(deps.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(
-        deps.sys, "executable", str(executable_dir / "NovaTag.exe")
-    )
+    monkeypatch.setattr(deps.sys, "executable", str(executable_dir / "NovaTag.exe"))
     monkeypatch.setattr(deps.sys, "_MEIPASS", str(extraction_dir), raising=False)
     assert deps.bundled_dependency_directories() == (
         extraction_dir / "Dependencies",
         executable_dir / "Dependencies",
     )
+
 
 def test_bundled_executable_precedes_user_managed_and_path(monkeypatch, tmp_path):
     bundled = tmp_path / "bundle" / "Dependencies" / "ffmpeg" / "bin"
