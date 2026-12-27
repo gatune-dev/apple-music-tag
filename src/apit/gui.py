@@ -182,7 +182,11 @@ def main(*, wake_on_start: bool = False) -> None:
         disable_lidarr_custom_script,
         remove_lidarr_custom_script,
     )
-    from apit.lidarr_monitor import LidarrAlbumImport, LidarrHistoryMonitor
+    from apit.lidarr_monitor import (
+        LidarrAlbumImport,
+        LidarrHistoryMonitor,
+        order_imports_fifo,
+    )
     from apit.lidarr_scheduler import (
         prepare_lidarr_custom_script,
         install_lidarr_wake_task,
@@ -726,14 +730,7 @@ def main(*, wake_on_start: bool = False) -> None:
 
     def queue_lidarr_imports(imports) -> None:
         # Lidarr history may return groups in reverse or unspecified order.
-        # Sort by the first track-import timestamp so the queue is FIFO.
-        for imported_album in sorted(
-            imports,
-            key=lambda item: (
-                item.first_event_date or item.latest_event_date or "",
-                item.album_id,
-            ),
-        ):
+        for imported_album in order_imports_fifo(imports):
             if not imported_album.track_paths:
                 continue
             folder_key = str(imported_album.track_paths[0].parent.resolve()).casefold()
