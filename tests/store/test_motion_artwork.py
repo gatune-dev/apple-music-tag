@@ -453,7 +453,10 @@ def test_animated_cover_reports_progress_stages(monkeypatch, tmp_path):
         lambda *args: {
             "width": 1080,
             "height": 1080,
-            "frames": [{}, {}],
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
             "duration_seconds": 2.0,
         },
     )
