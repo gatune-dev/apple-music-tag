@@ -3,12 +3,12 @@
 **Project:** Nova Tag  
 **Status:** Active development — not a stable release  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **64%**  
-**Estimated remaining engineering effort:** **18–32 hours**, plus Windows acceptance and any defects found during staging
+**Estimated overall implementation progress:** **65%**  
+**Estimated remaining engineering effort:** **17–30 hours**, plus Windows acceptance and any defects found during staging
 
 ## Overall progress
 
-`[████████████▌░░░░░░░]` 64%
+`[█████████████░░░░░░░]` 65%
 
 Progress reflects implementation maturity across the complete requested product. Code added but not yet validated in the Windows portable application is not counted as accepted functionality.
 
@@ -20,8 +20,8 @@ Progress reflects implementation maturity across the complete requested product.
 | Animated Apple Music artwork | 95% | Real Windows portable acceptance passed on a copied 20-track album. Animated WebP quality was inspected and approved by the user; original MP4 retained. |
 | Windows portable packaging | 95% | One-folder portable build launched and completed a full copied-album run on the user's Windows PC. Not a single-file executable. |
 | Standalone GUI workflow | 80% | Manual album workflow passed a real portable test. GUI now has an initial two-mode home screen; console suppression implementation awaits Windows revalidation. |
-| Lidarr integration engine | 65% | Event handling and file-settling logic exist. Actual service identity, permissions and real staging acceptance remain. |
-| GUI-based Lidarr setup and management | 35% | Two-mode navigation, standard local configuration discovery and authenticated API connection test implemented. Script installation, service diagnostics, configuration persistence and automation controls remain. |
+| Lidarr integration engine | 70% | Event adapter, file-settling logic and portable headless invocation path are implemented. Actual service identity, permissions and real staging acceptance remain. |
+| GUI-based Lidarr setup and management | 40% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff are implemented. Full script registration, service diagnostics, settings persistence and automation controls remain. |
 | Release readiness and final privacy review | 20% | Not release-ready. |
 
 ## Current milestone
@@ -43,25 +43,31 @@ The processing log showed the 100000px Apple catalogue artwork request failed wi
 ## Recent implementation changes — pending portable revalidation
 
 ### Windows child-process handling
-A shared process-launch helper now adds Windows `CREATE_NO_WINDOW` to FFmpeg, FFprobe and dependency-detection subprocess calls. Captured output remains available to the GUI log. Explicit creation flags are preserved. Unit tests cover the Windows flag and preservation of caller-supplied flags.
+A shared process-launch helper adds Windows `CREATE_NO_WINDOW` to FFmpeg, FFprobe and dependency-detection subprocess calls. Captured output remains available to the GUI log. Explicit creation flags are preserved. Unit tests cover the Windows flag and preservation of caller-supplied flags.
 
-This is an implementation change, not yet a user-accepted fix. Rebuild and re-test the portable app to confirm no Command Prompt windows appear and useful diagnostics remain visible.
+This is not yet a user-accepted fix. Rebuild and re-test the portable app to confirm no Command Prompt windows appear and useful diagnostics remain visible.
 
 ### Two-mode GUI and initial Lidarr connection
 The GUI now opens with two clear choices:
 1. **Manual album tagging** — retains the existing preview/process workflow.
-2. **Lidarr integration** — opens an initial discovery and connection screen.
+2. **Lidarr integration** — opens a discovery and connection screen.
 
-The first Lidarr screen:
+The Lidarr screen:
 - Searches standard Windows Lidarr configuration locations.
 - Reads the configured port, URL base and API key from the local Lidarr config file.
-- Does not display the API key.
-- Builds a local API endpoint and tests the authenticated `/api/v1/system/status` endpoint asynchronously, keeping the GUI responsive.
-- Distinguishes configuration discovery from a successful API connection and reports a useful result.
+- Never displays the API key.
+- Tests the authenticated `/api/v1/system/status` endpoint asynchronously, keeping the GUI responsive.
+- Distinguishes configuration discovery from a successful API connection and reports useful results.
+- Shows the managed custom-script path in a portable build and provides a button to copy it for Lidarr's Settings > Connect > Custom Script page.
 
-Unit tests cover config discovery, malformed/missing configuration, API-key header use, status parsing and rejected API keys.
+Unit tests cover configuration discovery, malformed/missing configuration, API-key header use, status parsing and rejected API keys.
 
-**Important limitation:** this is only the first connection step. It does not yet install or configure the Lidarr custom script, prove the actual Lidarr process identity, verify album-folder permissions, or enable automation. Do not describe the integration as ready.
+### Portable headless Lidarr invocation
+The portable build now generates a managed `Lidarr Custom Script.bat` beside `NovaTag.exe`. The launcher calls the packaged executable with `--lidarr-event`, rather than depending on a system Python installation or the development virtual environment. The executable dispatches the event to the existing Lidarr adapter without opening the GUI and appends stdout/stderr diagnostics to `RuntimeData/lidarr-integration.log`.
+
+This removes the development-only `.venv` assumption from the portable integration path. It still needs a rebuilt portable artifact and an actual Lidarr invocation test under the configured Lidarr process identity.
+
+**Important limitation:** the current GUI connection screen does not yet register the custom script through Lidarr or configure all automation settings. Copying the managed script path is an interim guided handoff, not full setup completion. Service identity and album-folder permissions are not yet proven.
 
 ## Product direction
 
@@ -86,29 +92,30 @@ The GUI must never move accepted albums into the main Navidrome library or chang
 - Frozen GUI startup discovers bundled Tcl/Tk and stores portable state in `RuntimeData` beside the executable by default.
 - Shared GUI/Lidarr album review engine and processing-state store.
 - Lidarr custom-script adapter with event parsing, conservative file-settling gate, non-interactive review and distinct NEEDS_REVIEW result.
-- Initial GUI Lidarr discovery and API connection test.
+- GUI-based initial Lidarr discovery and authenticated API connection test.
+- Portable headless event dispatch and generated custom-script launcher.
 - `Start_Nova_Tag.bat` remains in the official repository until the full portable release makes it unnecessary.
 
 ## Remaining objectives and estimated effort
 
 | Objective | Estimated engineering effort |
 |---|---:|
-| Rebuild portable app and verify console suppression plus GUI diagnostics | 1–2 hours |
+| Rebuild portable app and verify console suppression, headless launcher and GUI diagnostics | 1–2 hours |
 | Additional animated-artwork edge cases on Windows | 1–3 hours |
 | Finish manual GUI usability and acceptance | 1–2 hours |
 | Lidarr setup wizard: manual fallback, secure key handling, connection persistence and status | 3–5 hours |
-| Install/configure custom script from GUI and explain required Lidarr settings | 3–5 hours |
+| Register/configure custom script from GUI and validate required Lidarr settings | 2–4 hours |
 | Discover actual service identity, permissions, executable/runtime and shared data access | 3–5 hours |
 | Real Lidarr staging test: event payload, file stability, idempotency, locking and safe failure | 3–5 hours |
 | Clean-location portable acceptance and release/privacy checks | 2–4 hours |
-| **Total** | **18–32 hours** |
+| **Total** | **17–30 hours** |
 
 Estimates are engineering time, not elapsed calendar time. They may change as Windows staging exposes defects.
 
 ## Next objectives
 
-1. Complete Lidarr connection setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
-2. Implement GUI-managed custom-script installation and configuration with clear validation and rollback.
+1. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
+2. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
 3. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
 4. Distinguish API connection, script invocation, runtime/permission test and actual album-processing validation. A lightweight Test event must never be reported as proof of end-to-end processing.
 5. Validate a real Lidarr import using a disposable synthetic album and the actual configured process identity.

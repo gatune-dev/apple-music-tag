@@ -384,6 +384,44 @@ def main() -> None:
     ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
     ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 4))
     ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 12))
+    ttk.Label(lidarr_frame, text="Integration script").pack(anchor="w")
+    lidarr_script_path = (
+        Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
+        if getattr(sys, "frozen", False)
+        else None
+    )
+    lidarr_script_text = tk.StringVar(
+        value=(
+            str(lidarr_script_path)
+            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            else "Available after building the portable application."
+        )
+    )
+    ttk.Label(
+        lidarr_frame,
+        textvariable=lidarr_script_text,
+        wraplength=650,
+    ).pack(anchor="w", pady=(4, 6))
+
+    def copy_lidarr_script_path() -> None:
+        if lidarr_script_path is None or not lidarr_script_path.is_file():
+            lidarr_status.set("The managed script is not present in this build yet.")
+            return
+        root.clipboard_clear()
+        root.clipboard_append(str(lidarr_script_path))
+        lidarr_status.set("Integration script path copied. Add it in Lidarr under Settings > Connect > Custom Script.")
+
+    copy_script_button = ttk.Button(
+        lidarr_frame,
+        text="Copy integration script path",
+        command=copy_lidarr_script_path,
+        state=(
+            "normal"
+            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            else "disabled"
+        ),
+    )
+    copy_script_button.pack(anchor="w", pady=(0, 12))
     lidarr_test_button = ttk.Button(lidarr_frame, text="Test connection")
     lidarr_test_button.pack(anchor="w")
     ttk.Button(lidarr_frame, text="Detect Lidarr again", command=lambda: refresh_lidarr()).pack(anchor="w", pady=(8, 18))
@@ -507,7 +545,27 @@ def main() -> None:
     root.mainloop()
 
 
+def _run_lidarr_event() -> int:
+    """Run the Lidarr adapter headlessly and retain diagnostics beside the app."""
+    from contextlib import redirect_stderr, redirect_stdout
+
+    from apit.gui_runtime import configure_portable_data_directory
+    from apit.lidarr_integration import main as lidarr_main
+    from apit.store.dependencies import app_data_directory
+
+    data_directory = configure_portable_data_directory() or app_data_directory()
+    data_directory.mkdir(parents=True, exist_ok=True)
+    log_path = data_directory / "lidarr-integration.log"
+    with log_path.open("a", encoding="utf-8") as log_file:
+        log_file.write("\\n--- Lidarr event invocation ---\\n")
+        log_file.flush()
+        with redirect_stdout(log_file), redirect_stderr(log_file):
+            return lidarr_main()
+
+
 if __name__ == "__main__":
+    if "--lidarr-event" in sys.argv[1:]:
+        raise SystemExit(_run_lidarr_event())
     try:
         main()
     except Exception:
