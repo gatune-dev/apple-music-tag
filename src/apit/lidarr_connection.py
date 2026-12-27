@@ -411,6 +411,16 @@ def get_lidarr_script_diagnostics(
     """Retrieve Lidarr's own Custom Script process output through its authenticated API."""
     matching: list[str] = []
     markers = ("customscript", "external script", "script output", "script exited")
+    launcher_output_markers = (
+        "novatag",
+        "nova tag",
+        "not recognized",
+        "cannot find",
+        "could not find",
+        "access is denied",
+        "success:",
+        "error:",
+    )
     for level in ("debug", "error"):
         payload = _api_request(
             connection,
@@ -428,7 +438,15 @@ def get_lidarr_script_diagnostics(
             logger = str(record.get("logger") or "")
             exception = str(record.get("exception") or "")
             combined = " ".join((logger, message, exception))
-            if not any(marker in combined.casefold() for marker in markers):
+            folded_message = message.casefold()
+            is_launcher_process_output = (
+                logger.casefold() == "cmd.exe"
+                and any(marker in folded_message for marker in launcher_output_markers)
+            )
+            if (
+                not any(marker in combined.casefold() for marker in markers)
+                and not is_launcher_process_output
+            ):
                 continue
             timestamp = str(record.get("time") or "")
             matching.append(
