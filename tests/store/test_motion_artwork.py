@@ -65,6 +65,7 @@ def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
     assert "-t" not in command and "-fs" not in command
     assert validations[0][1]["expected_frames"] == 2
     assert validations[0][1]["expected_duration"] == 2.0
+    assert validations[0][1]["expected_dimensions"] == (1080, 1080)
     assert (tmp_path / "cover-animated-original.mp4").is_file()
 
 
@@ -78,7 +79,10 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
         lambda *args: {
             "width": 1600,
             "height": 1600,
-            "frames": [{}, {}],
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
             "duration_seconds": 2.0,
         },
     )
