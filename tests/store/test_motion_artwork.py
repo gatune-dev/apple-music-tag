@@ -123,8 +123,8 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
 @pytest.mark.parametrize(
     ("source_width", "source_height", "expected"),
     [
-        (1600, 901, (1024, 577)),
-        (2000, 1001, (1024, 513)),
+        (1600, 901, (1137, 640)),
+        (2000, 1001, (1279, 640)),
         (1024, 683, (1024, 683)),
     ],
 )
