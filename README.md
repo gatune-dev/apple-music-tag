@@ -18,4 +18,3 @@ This repository is being prepared as the public project workspace. Application s
 - No supported public release is available yet.
 - Do not use this repository as evidence that processing is safe for a personal music library.
 - Compatibility and release claims will be added only after reproducible testing.
-
