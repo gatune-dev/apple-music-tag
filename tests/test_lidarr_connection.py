@@ -230,3 +230,71 @@ def test_lidarr_custom_script_test_uses_test_endpoint():
     assert success is True
     assert "test completed successfully" in message
     assert len(calls) == 2
+
+
+
+def test_remove_lidarr_custom_script_deletes_only_nova_tag_managed_entry():
+    import json
+
+    from apit.lidarr_connection import remove_lidarr_custom_script
+
+    notifications = [
+        {"id": 3, "name": "Other notification", "implementation": "CustomScript"},
+        {"id": 7, "name": "Nova Tag (managed)", "implementation": "CustomScript"},
+    ]
+    calls = []
+
+    class Response:
+        def __init__(self, payload=b""):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return self.payload
+
+    def opener(request, timeout):
+        calls.append(request)
+        if request.full_url.endswith("/api/v1/notification"):
+            return Response(json.dumps(notifications).encode("utf-8"))
+        if request.full_url.endswith("/api/v1/notification/7"):
+            assert request.get_method() == "DELETE"
+            return Response()
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    result = remove_lidarr_custom_script(connection, opener=opener)
+
+    assert result.success is True
+    assert result.removed is True
+    assert len(calls) == 2
+    assert calls[-1].full_url.endswith("/notification/7")
+
+
+def test_remove_lidarr_custom_script_does_nothing_when_not_registered():
+    from apit.lidarr_connection import remove_lidarr_custom_script
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return b"[]"
+
+    def opener(request, timeout):
+        assert request.get_method() == "GET"
+        return Response()
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    result = remove_lidarr_custom_script(connection, opener=opener)
+
+    assert result.success is True
+    assert result.removed is False
+    assert "nothing needed removal" in result.message
