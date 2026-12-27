@@ -397,7 +397,7 @@ def main() -> None:
     ttk.Button(
         home_frame,
         text="Lidarr integration",
-        command=lambda: (show_view(lidarr_frame), refresh_lidarr()),
+        command=lambda: (show_view(lidarr_view), refresh_lidarr()),
     ).pack(fill="x", ipady=14)
     ttk.Label(
         home_frame,
