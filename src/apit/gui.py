@@ -182,7 +182,7 @@ def main(*, wake_on_start: bool = False) -> None:
         disable_lidarr_custom_script,
         remove_lidarr_custom_script,
     )
-    from apit.lidarr_monitor import LidarrHistoryMonitor
+    from apit.lidarr_monitor import LidarrAlbumImport, LidarrHistoryMonitor
     from apit.lidarr_scheduler import install_lidarr_wake_task, remove_lidarr_wake_task
     from apit.single_instance import WindowsSingleInstance
     from apit.lidarr_integration import process_imported_album
@@ -548,6 +548,7 @@ def main(*, wake_on_start: bool = False) -> None:
 
     append_lidarr_log("Lidarr integration diagnostics opened. API keys and other secrets are never written to this log.")
     append_lidarr_log("Lidarr Custom Script stdout and stderr are retrieved from Lidarr's Debug and Error logs; Nova Tag does not create separate integration log files.")
+    append_lidarr_log("Lidarr records script stdout at Debug and stderr at Error; set Lidarr's General > Log Level to Debug to capture normal wake confirmations.")
     if expired_log_count:
         append_lidarr_log(f"Removed {expired_log_count} diagnostic backup log(s) older than 30 days.")
     if log_cleanup_error:
@@ -609,9 +610,14 @@ def main(*, wake_on_start: bool = False) -> None:
     ).pack(anchor="w", pady=(22, 0))
 
     active_lidarr = {"connection": None, "connected": False, "notification_id": None}
-    lidarr_monitor_runtime = {"monitor": None, "stop": None, "wake": None}
+    lidarr_monitor_runtime = {
+        "monitor": None,
+        "stop": None,
+        "wake": None,
+        "ready": None,
+    }
     lidarr_pending_queue: queue.Queue = queue.Queue()
-    lidarr_pending_imports: dict[str, object] = {}
+    lidarr_pending_imports: dict[str, LidarrAlbumImport] = {}
     lidarr_active_folders: set[str] = set()
     lidarr_import_worker = {"active": False}
 
@@ -625,8 +631,14 @@ def main(*, wake_on_start: bool = False) -> None:
         monitor = LidarrHistoryMonitor(connection)
         stop_event = threading.Event()
         wake_event = threading.Event()
+        ready_event = threading.Event()
         lidarr_monitor_runtime.update(
-            {"monitor": monitor, "stop": stop_event, "wake": wake_event}
+            {
+                "monitor": monitor,
+                "stop": stop_event,
+                "wake": wake_event,
+                "ready": ready_event,
+            }
         )
         append_lidarr_log(
             "Direct Lidarr API monitoring is active. Nova Tag checks successful import history and Lidarr Custom Script Debug/Error logs every 30 seconds."
@@ -658,6 +670,9 @@ def main(*, wake_on_start: bool = False) -> None:
                     if message != last_log_error:
                         events.put(("lidarr_log_monitor_error", message))
                     last_log_error = message
+                    if first_log_poll:
+                        first_log_poll = False
+                        ready_event.set()
                 else:
                     if last_log_error is not None:
                         events.put(("lidarr_log_monitor_recovered",))
@@ -674,6 +689,8 @@ def main(*, wake_on_start: bool = False) -> None:
                                     events.put(("lidarr_remote_log", line))
                     else:
                         first_log_poll = False
+                    if not ready_event.is_set():
+                        ready_event.set()
                 wake_event.wait(30)
                 wake_event.clear()
 
@@ -707,10 +724,9 @@ def main(*, wake_on_start: bool = False) -> None:
                         output_fn=lambda line: events.put(("lidarr_import_log", line)),
                         progress_fn=lambda line: events.put(("lidarr_import_progress", line)),
                     )
-                    if result is CommandResult.SUCCESS:
-                        monitor = lidarr_monitor_runtime.get("monitor")
-                        if monitor is not None:
-                            monitor.acknowledge_import(imported_album)
+                    monitor = lidarr_monitor_runtime.get("monitor")
+                    if monitor is not None:
+                        monitor.acknowledge_import(imported_album)
                 except Exception:
                     error_text = traceback.format_exc()
                     if "TimeoutError" in error_text:
@@ -758,7 +774,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     existing.latest_event_date,
                     imported_album.latest_event_date,
                 )
-                lidarr_pending_imports[folder_key] = type(imported_album)(
+                lidarr_pending_imports[folder_key] = LidarrAlbumImport(
                     imported_album.album_id,
                     merged_paths,
                     merged_ids,
@@ -878,6 +894,12 @@ def main(*, wake_on_start: bool = False) -> None:
 
         def worker() -> None:
             try:
+                monitor_ready = lidarr_monitor_runtime.get("ready")
+                if monitor_ready is not None and not monitor_ready.wait(25):
+                    events.put((
+                        "lidarr_api_diagnostics",
+                        "WARNING: Lidarr log monitoring did not finish its initial baseline before setup; the wake task will still be tested.",
+                    ))
                 wake_task_message = install_lidarr_wake_task()
                 events.put(("lidarr_wake_task", wake_task_message))
                 setup = ensure_lidarr_custom_script(connection, lidarr_script_path)

@@ -148,16 +148,17 @@ def fetch_album_track_paths(
         f"/api/v1/album/{int(album_id)}",
         **({"opener": opener} if opener is not None else {}),
     )
+    expected_file_count = None
     if isinstance(album, dict):
         statistics = album.get("statistics")
         if isinstance(statistics, dict):
             try:
                 expected_tracks = int(statistics.get("trackCount"))
-                imported_tracks = int(statistics.get("trackFileCount"))
+                expected_file_count = int(statistics.get("trackFileCount"))
             except (TypeError, ValueError):
-                pass
+                expected_file_count = None
             else:
-                if expected_tracks > 0 and imported_tracks < expected_tracks:
+                if expected_tracks > 0 and expected_file_count < expected_tracks:
                     return ()
 
     payload = _api_request(
@@ -178,6 +179,8 @@ def fetch_album_track_paths(
         path = Path(raw_path)
         if path.suffix.casefold() in AUDIO_EXTENSIONS:
             paths.add(path)
+    if expected_file_count is not None and len(paths) < expected_file_count:
+        return ()
     return tuple(sorted(paths, key=lambda path: str(path).casefold()))
 
 
@@ -296,7 +299,7 @@ class LidarrHistoryMonitor:
             )
 
         # Keep the cursor behind all in-flight or not-yet-visible imports.
-        # The GUI acknowledges an album only after successful processing.
+        # The GUI acknowledges an album after the processing attempt reaches a terminal result.
         self._unresolved_album = unresolved_album
         if not imports and not unresolved_album and not self._inflight_ids:
             self.state.save(now, processed)
@@ -304,7 +307,7 @@ class LidarrHistoryMonitor:
         return LidarrPollResult(tuple(imports), ignored, cursor.isoformat())
 
     def acknowledge_import(self, imported_album: LidarrAlbumImport) -> None:
-        """Persist successful processing so the same Lidarr event is not repeated."""
+        """Persist a terminal processing result so the same Lidarr event is not repeated."""
         with self._lock:
             cursor, processed = self.state.load()
             processed.update(imported_album.event_ids)

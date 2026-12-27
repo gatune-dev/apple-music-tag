@@ -204,3 +204,14 @@ def test_album_track_paths_wait_for_lidarr_trackfile_count_to_match():
         return Response({"statistics": {"trackCount": 12, "trackFileCount": 11}})
 
     assert fetch_album_track_paths(connection, 72, opener=opener) == ()
+
+
+def test_album_track_paths_wait_when_api_returns_fewer_files_than_statistics():
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+
+    def opener(request, timeout):
+        if request.full_url.endswith("/api/v1/album/73"):
+            return Response({"statistics": {"trackCount": 2, "trackFileCount": 2}})
+        return Response([{"path": "E:/Music/Album/01.m4a"}])
+
+    assert fetch_album_track_paths(connection, 73, opener=opener) == ()
