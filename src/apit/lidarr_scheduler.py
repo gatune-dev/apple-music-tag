@@ -12,6 +12,60 @@ TASK_NAME = "NovaTagProcessLidarrImport"
 TASK_PATH = f"\\{TASK_NAME}"
 
 
+def prepare_lidarr_custom_script(
+    source_path: str | Path,
+    target_path: str | Path,
+    *,
+    runner=subprocess.run,
+    platform_name: str | None = None,
+) -> Path:
+    """Copy the wake script to a space-free path readable by Lidarr LocalService."""
+    platform_name = os.name if platform_name is None else platform_name
+    if platform_name != "nt":
+        raise RuntimeError("Lidarr Custom Script preparation is supported on Windows only.")
+
+    source = Path(source_path).resolve()
+    target = Path(target_path).resolve()
+    if not source.is_file():
+        raise RuntimeError(f"Nova Tag's bundled Lidarr launcher is missing: {source}")
+    if " " in str(target):
+        raise RuntimeError(
+            "Lidarr's Windows batch launcher does not quote script paths. "
+            "The managed launcher must be stored in a path without spaces."
+        )
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    import shutil
+    shutil.copyfile(source, target)
+
+    windows_directory = Path(os.environ.get("WINDIR", r"C:\\Windows"))
+    icacls = str(windows_directory / "System32" / "icacls.exe")
+    result = runner(
+        [
+            icacls,
+            str(target.parent),
+            "/grant",
+            "*S-1-5-19:(OI)(CI)(RX)",
+            "/T",
+            "/C",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode:
+        target.unlink(missing_ok=True)
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(
+            "Nova Tag could not grant Lidarr LocalService read/execute access "
+            "to its dedicated launcher folder."
+            + (f" Windows reported: {detail}" if detail else "")
+        )
+    return target
+
+
 def _task_action() -> tuple[str, str, str]:
     executable = str(Path(sys.executable).resolve())
     if getattr(sys, "frozen", False):
