@@ -556,6 +556,7 @@ def _convert_to_webp(
                 TypeError,
                 ValueError,
                 subprocess.CalledProcessError,
+                subprocess.TimeoutExpired,
                 OSError,
             ) as error:
                 last_error = error
