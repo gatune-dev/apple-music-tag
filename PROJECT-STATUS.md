@@ -21,7 +21,7 @@ Progress reflects implementation maturity across the complete requested product.
 | Windows portable packaging | 92% | One-folder portable build passed a full copied-album run on Windows. Single-EXE bootstrap, extraction tests, fresh GitHub test suite, self-extracting EXE build and artifact upload all passed; clean-folder Windows extraction acceptance is pending. |
 | Standalone GUI workflow | 80% | Manual album workflow passed a real portable test. Two-mode home screen implemented; console suppression awaits rebuilt-app confirmation. |
 | Lidarr integration engine | 70% | Event adapter, file-settling logic and portable headless invocation path implemented. Actual service identity, permissions and real staging acceptance remain. |
-| GUI-based Lidarr setup and management | 40% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff implemented. Full setup wizard and automation controls remain. |
+| GUI-based Lidarr setup and management | 45% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff implemented. Full setup wizard and automation controls remain. |
 | Release readiness | 40% | Fresh manual GitHub workflow passed tests and built/uploaded the single-EXE artifact. User acceptance of extraction and launch is pending; release tag and final publication remain. |
 
 ## Current milestone
@@ -61,6 +61,10 @@ The Lidarr screen:
 - Shows the managed custom-script path in a portable build and provides a button to copy it for Lidarr's Settings > Connect > Custom Script page.
 
 Unit tests cover configuration discovery, malformed/missing configuration, API-key header use, status parsing and rejected API keys.
+
+### Copyable Lidarr diagnostics log
+
+The Lidarr integration screen now has its own timestamped, selectable text log and a **Copy log** button, following the manual album-processing window. It records configuration discovery, the detected local address and config path, the authenticated status request, connection outcome, Lidarr version/instance name, script-path copy actions and unexpected exceptions. API keys are explicitly excluded. This is a source change on the feature branch and still needs a rebuilt Windows application and GUI acceptance test.
 
 ### Portable headless Lidarr invocation
 The portable build generates a managed `Lidarr Custom Script.bat` beside `NovaTag.exe`. The launcher calls the packaged executable with `--lidarr-event`, rather than depending on a system Python installation or development virtual environment. The executable dispatches the event to the existing Lidarr adapter without opening the GUI and appends stdout/stderr diagnostics to `RuntimeData/lidarr-integration.log`.
