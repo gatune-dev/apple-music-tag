@@ -75,3 +75,158 @@ def test_lidarr_connection_test_reports_bad_api_key():
 
     assert result.success is False
     assert "API key" in result.message
+
+
+
+def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(tmp_path):
+    import json
+
+    from apit.lidarr_connection import ensure_lidarr_custom_script
+
+    script = tmp_path / "Lidarr Custom Script.bat"
+    script.write_text("@echo off\n", encoding="utf-8")
+    captured = []
+    schema = [{
+        "name": "Custom Script",
+        "implementation": "CustomScript",
+        "implementationName": "Custom Script",
+        "fields": [
+            {"name": "Path", "value": ""},
+            {"name": "Arguments", "value": ""},
+        ],
+        "onReleaseImport": False,
+        "onUpgrade": False,
+    }]
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return json.dumps(self.payload).encode("utf-8")
+
+    def opener(request, timeout):
+        captured.append(request)
+        if request.full_url.endswith("/api/v1/notification/schema"):
+            return Response(schema)
+        if request.full_url.endswith("/api/v1/notification"):
+            return Response([])
+        if request.full_url.endswith("/api/v1/notification?forceSave=true"):
+            payload = json.loads(request.data.decode("utf-8"))
+            assert payload["name"] == "Nova Tag (managed)"
+            assert payload["fields"][0]["value"] == str(script.resolve())
+            assert payload["fields"][1]["value"] == ""
+            assert payload["onReleaseImport"] is True
+            assert payload["onUpgrade"] is True
+            return Response({**payload, "id": 42})
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    result = ensure_lidarr_custom_script(connection, script, opener=opener)
+
+    assert result.success is True
+    assert result.created is True
+    assert result.notification_id == 42
+    assert len(captured) == 3
+
+
+def test_ensure_lidarr_custom_script_updates_only_its_managed_entry(tmp_path):
+    import json
+
+    from apit.lidarr_connection import ensure_lidarr_custom_script
+
+    script = tmp_path / "Lidarr Custom Script.bat"
+    script.touch()
+    template = {
+        "name": "Custom Script",
+        "implementation": "CustomScript",
+        "implementationName": "Custom Script",
+        "fields": [{"name": "Path", "value": ""}],
+        "onReleaseImport": False,
+        "onUpgrade": False,
+    }
+    existing = {
+        **template,
+        "id": 17,
+        "name": "Nova Tag (managed)",
+        "fields": [{"name": "Path", "value": "C:/old/script.bat"}],
+    }
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return json.dumps(self.payload).encode("utf-8")
+
+    def opener(request, timeout):
+        calls.append(request)
+        if request.full_url.endswith("/notification/schema"):
+            return Response([template])
+        if request.full_url.endswith("/notification"):
+            return Response([existing])
+        if request.full_url.endswith("/notification/17"):
+            payload = json.loads(request.data.decode("utf-8"))
+            assert payload["id"] == 17
+            assert payload["fields"][0]["value"] == str(script.resolve())
+            return Response({**payload, "id": 17})
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    result = ensure_lidarr_custom_script(connection, script, opener=opener)
+
+    assert result.success is True
+    assert result.created is False
+    assert result.notification_id == 17
+    assert calls[-1].get_method() == "PUT"
+
+
+def test_lidarr_custom_script_test_uses_test_endpoint():
+    import json
+
+    from apit.lidarr_connection import test_lidarr_custom_script
+
+    notification = {"id": 9, "name": "Nova Tag (managed)"}
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return json.dumps(self.payload).encode("utf-8") if self.payload is not None else b""
+
+    def opener(request, timeout):
+        calls.append(request)
+        if request.full_url.endswith("/notification/9"):
+            return Response(notification)
+        if request.full_url.endswith("/notification/test?forceTest=true"):
+            assert json.loads(request.data.decode("utf-8")) == notification
+            return Response(None)
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    success, message = test_lidarr_custom_script(connection, 9, opener=opener)
+
+    assert success is True
+    assert "test completed successfully" in message
+    assert len(calls) == 2
