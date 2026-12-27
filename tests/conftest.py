@@ -183,7 +183,7 @@ def mock_action_actionable_not_is_filename_identical_to_song():
 
 @pytest.fixture
 def test_metadata() -> str:
-    return Path("tests/fixtures/metadata.json").read_text()
+    return Path("tests/fixtures/metadata.json").read_text(encoding="utf-8")
 
 
 @pytest.fixture
