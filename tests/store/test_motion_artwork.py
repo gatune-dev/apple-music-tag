@@ -70,7 +70,8 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
     assert all(width <= 480 and height <= 320 for _, _, width, height in small)
 
 def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path):
-    source = tmp_path / 'source.mp4'; source.write_bytes(b'source')
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
     target = tmp_path / "cover-animated.webp"
     target.write_bytes(b"previous valid artwork")
     monkeypatch.setattr(motion_artwork, '_probe_video', lambda *args: {'width': 1024, 'height': 1024, 'frames': [{}, {}], 'duration_seconds': 2.0})
