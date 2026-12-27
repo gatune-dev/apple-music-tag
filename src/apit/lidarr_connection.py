@@ -189,6 +189,20 @@ def _api_request(
         raise RuntimeError("Lidarr returned an invalid JSON response during setup.") from None
 
 
+def _is_custom_script_resource(resource: dict) -> bool:
+    values = (
+        resource.get("implementation"),
+        resource.get("implementationName"),
+        resource.get("name"),
+    )
+    normalized = {
+        "".join(character for character in str(value).casefold() if character.isalnum())
+        for value in values
+        if value is not None
+    }
+    return "customscript" in normalized
+
+
 def _set_notification_field(resource: dict, field_name: str, value: str) -> bool:
     fields = resource.get("fields")
     if not isinstance(fields, list):
@@ -220,11 +234,7 @@ def ensure_lidarr_custom_script(
     template = next(
         (
             item for item in schema
-            if isinstance(item, dict)
-            and (
-                str(item.get("implementation", "")).casefold() == "customscript"
-                or str(item.get("implementationName", "")).casefold() == "customscript"
-            )
+            if isinstance(item, dict) and _is_custom_script_resource(item)
         ),
         None,
     )
@@ -238,10 +248,7 @@ def ensure_lidarr_custom_script(
             item for item in notifications
             if isinstance(item, dict)
             and item.get("name") == LIDARR_MANAGED_NOTIFICATION_NAME
-            and (
-                str(item.get("implementation", "")).casefold() == "customscript"
-                or str(item.get("implementationName", "")).casefold() == "customscript"
-            )
+            and _is_custom_script_resource(item)
         ),
         None,
     )
