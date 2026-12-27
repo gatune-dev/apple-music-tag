@@ -183,7 +183,11 @@ def main(*, wake_on_start: bool = False) -> None:
         remove_lidarr_custom_script,
     )
     from apit.lidarr_monitor import LidarrAlbumImport, LidarrHistoryMonitor
-    from apit.lidarr_scheduler import (\n        prepare_lidarr_custom_script,\n        install_lidarr_wake_task,\n        remove_lidarr_wake_task,\n    )
+    from apit.lidarr_scheduler import (
+        prepare_lidarr_custom_script,
+        install_lidarr_wake_task,
+        remove_lidarr_wake_task,
+    )
     from apit.single_instance import WindowsSingleInstance
     from apit.lidarr_integration import process_imported_album
 
