@@ -140,6 +140,7 @@ def _managed_executable(name: str) -> Path | None:
             return candidate
     return None
 
+
 def resolve_executable(name: str) -> str | None:
     managed = _managed_executable(name)
     if managed:
