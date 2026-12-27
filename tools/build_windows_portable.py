@@ -74,6 +74,32 @@ def main() -> None:
             raise RuntimeError(f"The portable bundle is missing {name}.")
         _run([str(bundled_executable), "-version"])
 
+    startup_error = output_directory / "RuntimeData" / "startup-error.log"
+    if startup_error.exists():
+        startup_error.unlink()
+    process = subprocess.Popen([str(executable)], cwd=output_directory)
+    try:
+        try:
+            return_code = process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            return_code = None
+        if return_code is not None:
+            raise RuntimeError(
+                f"NovaTag.exe exited during GUI startup with code {return_code}."
+            )
+        if startup_error.is_file():
+            raise RuntimeError(
+                "NovaTag.exe reported a startup error: "
+                + startup_error.read_text(encoding="utf-8", errors="replace")
+            )
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
     (output_directory / "PORTABLE-README.txt").write_text(
         "Nova Tag | Enhanced Apple Music Tagging\n\n"
         "Start the application by opening NovaTag.exe.\n"
