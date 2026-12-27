@@ -4,8 +4,10 @@ from pathlib import Path
 
 from apit.lidarr_connection import LidarrConnection
 from apit.lidarr_monitor import (
+    LidarrAlbumImport,
     LidarrHistoryMonitor,
     LidarrMonitorState,
+    order_imports_fifo,
     fetch_album_track_paths,
     fetch_recent_import_events,
 )
@@ -98,6 +100,7 @@ def test_monitor_deduplicates_history_events_and_groups_by_album(tmp_path):
     assert len(result.imports) == 1
     assert result.imports[0].album_id == 42
     assert result.imports[0].event_ids == (100, 101)
+    assert result.imports[0].first_event_date == "2026-12-27T11:59:00Z"
     assert result.ignored_event_count == 0
     assert len(calls) == 4
 
@@ -224,3 +227,16 @@ def test_album_track_paths_wait_when_api_returns_fewer_files_than_statistics():
         return Response([{"path": "E:/Music/Album/01.m4a"}])
 
     assert fetch_album_track_paths(connection, 73, opener=opener) == ()
+
+
+def test_imports_are_ordered_by_first_successful_track_import():
+    later = LidarrAlbumImport(
+        20, (Path("E:/Music/B/Album/01.m4a"),), (2,),
+        "2026-12-27T12:05:00Z", "2026-12-27T12:04:00Z",
+    )
+    earlier = LidarrAlbumImport(
+        10, (Path("E:/Music/A/Album/01.m4a"),), (1,),
+        "2026-12-27T12:03:00Z", "2026-12-27T12:01:00Z",
+    )
+
+    assert [item.album_id for item in order_imports_fifo((later, earlier))] == [10, 20]
