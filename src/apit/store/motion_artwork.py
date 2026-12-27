@@ -400,6 +400,7 @@ def _conversion_attempts(
             seen.add(attempt)
     return attempts
 
+
 def _convert_to_webp(
     ffmpeg: str,
     ffprobe: str,
