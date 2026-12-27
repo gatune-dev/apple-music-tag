@@ -51,6 +51,22 @@ def test_old_version_is_not_available(monkeypatch):
     assert result.status is deps.DependencyStatus.MISSING
 
 
+def test_bundled_executable_precedes_user_managed_and_path(monkeypatch, tmp_path):
+    bundled = tmp_path / "bundle" / "Dependencies" / "ffmpeg" / "bin"
+    managed = tmp_path / "user" / "Dependencies" / "ffmpeg" / "bin"
+    bundled.mkdir(parents=True)
+    managed.mkdir(parents=True)
+    bundled_exe = bundled / ("ffmpeg.exe" if deps.os.name == "nt" else "ffmpeg")
+    managed_exe = managed / bundled_exe.name
+    bundled_exe.write_text("bundled")
+    managed_exe.write_text("user managed")
+    monkeypatch.setattr(
+        deps, "bundled_dependency_directories", lambda: (bundled.parents[2],)
+    )
+    monkeypatch.setattr(deps, "dependency_directory", lambda: managed.parents[2])
+    monkeypatch.setattr(deps.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
+    assert deps.resolve_executable("ffmpeg") == str(bundled_exe)
+
 def test_managed_executable_precedes_path(monkeypatch, tmp_path):
     bin_dir = tmp_path / "ffmpeg" / "bin"
     bin_dir.mkdir(parents=True)
