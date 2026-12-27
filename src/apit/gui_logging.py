@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 
 def format_log_entry(message: str, *, timestamp: str | None = None) -> str:
@@ -11,7 +12,8 @@ def format_log_entry(message: str, *, timestamp: str | None = None) -> str:
     lines = str(message).splitlines() or [""]
     return "\n".join(f"[{stamp}] {line}" for line in lines)
 
-\n\ndef read_appended_log(path: str | Path, offset: int = 0) -> str:
+
+def read_appended_log(path: str | Path, offset: int = 0) -> str:
     """Read only bytes appended to a diagnostic log after a saved file offset."""
     with Path(path).open("rb") as log_file:
         log_file.seek(max(0, offset))

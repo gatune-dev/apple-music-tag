@@ -560,7 +560,7 @@ def main() -> None:
             )
         else:
             lidarr_address.set(
-                f"Found configuration: {connection.config_path}\\nAddress: {connection.base_url}"
+                f"Found configuration: {connection.config_path}\nAddress: {connection.base_url}"
             )
             lidarr_status.set("Configuration found. Ready to test the connection.")
             lidarr_test_button.configure(state="normal")
@@ -760,11 +760,11 @@ def main() -> None:
                     lidarr_log.configure(state="normal")
                     lidarr_log.insert(
                         "end",
-                        "\\n--- Output captured from Lidarr-Custom-Script.log ---\\n",
+                        "\n--- Output captured from Lidarr-Custom-Script.log ---\n",
                     )
                     lidarr_log.insert("end", event[1])
-                    if not event[1].endswith("\\n"):
-                        lidarr_log.insert("end", "\\n")
+                    if not event[1].endswith("\n"):
+                        lidarr_log.insert("end", "\n")
                     lidarr_log.see("end")
                     lidarr_log.configure(state="disabled")
                     append_lidarr_log("Custom Script stdout/stderr and exit diagnostics are now included above.")
