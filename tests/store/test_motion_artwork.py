@@ -28,7 +28,10 @@ def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
         lambda *args: {
             "width": 1080,
             "height": 1080,
-            "frames": [{}, {}],
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
             "duration_seconds": 2.0,
         },
     )
