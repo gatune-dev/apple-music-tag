@@ -148,7 +148,8 @@ def _valid_webp_loop_fixture(loop_count=0):
         + b"\x00\x00\x00\x00"
         + loop_count.to_bytes(2, "little")
     )
-    payload = b"WEBP" + animation
+    padding = b"JUNK" + (100).to_bytes(4, "little") + b"x" * 100
+    payload = b"WEBP" + animation + padding
     return b"RIFF" + len(payload).to_bytes(4, "little") + payload
 
 
@@ -159,6 +160,46 @@ def test_webp_container_requires_infinite_loop(tmp_path):
     path.write_bytes(_valid_webp_loop_fixture(loop_count=2))
     with pytest.raises(RuntimeError, match="loop indefinitely"):
         motion_artwork._validate_webp_infinite_loop(path)
+
+
+def test_animation_validation_checks_frame_timing_and_transparency(
+    monkeypatch, tmp_path
+):
+    path = tmp_path / "animated.webp"
+    path.write_bytes(_valid_webp_loop_fixture())
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "codec_name": "webp",
+            "width": 640,
+            "height": 640,
+            "pix_fmt": "yuva420p",
+            "frames": [
+                {"best_effort_timestamp_time": "0.000"},
+                {"best_effort_timestamp_time": "0.500"},
+            ],
+            "duration_seconds": 1.0,
+        },
+    )
+    result = motion_artwork._validate_animation(
+        "ffprobe",
+        path,
+        "webp",
+        expected_frames=2,
+        expected_duration=1.0,
+        expected_timestamps=[4.0, 4.5],
+        expected_alpha=True,
+    )
+    assert result["pix_fmt"] == "yuva420p"
+    with pytest.raises(RuntimeError, match="frame timing changed"):
+        motion_artwork._validate_animation(
+            "ffprobe",
+            path,
+            "webp",
+            expected_timestamps=[0.0, 0.7],
+        )
+
 
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
     monkeypatch, tmp_path
