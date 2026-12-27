@@ -346,9 +346,7 @@ def _validate_animation(
         ]
         if len(actual_offsets) != len(expected_offsets) or any(
             abs(actual - expected) > 0.02
-            for actual, expected in zip(
-                actual_offsets, expected_offsets, strict=True
-            )
+            for actual, expected in zip(actual_offsets, expected_offsets, strict=True)
         ):
             raise RuntimeError("Animation frame timing changed during conversion.")
     if expected_alpha and not _has_alpha(probe.get("pix_fmt")):
@@ -415,7 +413,9 @@ def _convert_to_webp(
     attempts = _conversion_attempts(source_width, source_height)
     target.parent.mkdir(parents=True, exist_ok=True)
     last_error: Exception | None = None
-    with tempfile.TemporaryDirectory(prefix=".webp-attempt-", dir=target.parent) as temp_dir:
+    with tempfile.TemporaryDirectory(
+        prefix=".webp-attempt-", dir=target.parent
+    ) as temp_dir:
         temp_root = Path(temp_dir)
         for index, (quality, effort, width, height) in enumerate(attempts, start=1):
             candidate = temp_root / f"candidate-{index}.webp"
@@ -425,13 +425,30 @@ def _convert_to_webp(
                     f"quality {quality}; {width}x{height})…"
                 )
             command = [
-                ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source),
-                "-map", "0:v:0", "-an",
+                ffmpeg,
+                "-nostdin",
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(source),
+                "-map",
+                "0:v:0",
+                "-an",
                 "-vf",
                 f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos",
-                "-fps_mode", "passthrough", "-loop", "0",
-                "-c:v", "libwebp_anim", "-lossless", "0",
-                "-quality", str(quality), "-compression_level", str(effort),
+                "-fps_mode",
+                "passthrough",
+                "-loop",
+                "0",
+                "-c:v",
+                "libwebp_anim",
+                "-lossless",
+                "0",
+                "-quality",
+                str(quality),
+                "-compression_level",
+                str(effort),
                 str(candidate),
             ]
             try:
