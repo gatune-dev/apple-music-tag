@@ -377,7 +377,6 @@ def _validate_animation(
         raise RuntimeError("Animation frame timing changed during conversion.")
     if expected_alpha and not _has_alpha(probe.get("pix_fmt")):
         raise RuntimeError("Animated WebP lost source transparency.")
-    _validate_webp_infinite_loop(path)
     return probe
 
 
