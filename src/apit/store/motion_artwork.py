@@ -205,7 +205,7 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     streams = payload.get("streams", []) if isinstance(payload, Mapping) else []
     frames = payload.get("frames", []) if isinstance(payload, Mapping) else []
     if not streams or not isinstance(streams[0], Mapping):
-        raise RuntimeError("FFprobe could not find a video stream.")
+        raise TypeError("FFprobe could not find a video stream.")
     stream = dict(streams[0])
     if not isinstance(frames, list) or len(frames) < 2:
         raise RuntimeError("Animated cover must contain at least two frames.")
@@ -214,9 +214,11 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     duration_value = stream.get("duration")
     if duration_value in (None, "N/A") and isinstance(format_data, Mapping):
         duration_value = format_data.get("duration")
+    if not isinstance(duration_value, (str, int, float)):
+        raise RuntimeError("Could not determine animated-cover duration.")
     try:
-        duration = float(duration_value)
-    except (TypeError, ValueError) as error:
+        duration = float(str(duration_value))
+    except ValueError as error:
         raise RuntimeError("Could not determine animated-cover duration.") from error
     if duration <= 0:
         raise RuntimeError("Animated-cover duration must be positive.")
@@ -332,7 +334,7 @@ def _convert_to_webp(
             if progress_fn is not None:
                 progress_fn(
                     f"Optimising animated cover (attempt {index}/{len(attempts)}; "
-                    f"quality {quality}; {width}×{height})…"
+                    f"quality {quality}; {width}x{height})…"
                 )
             command = [
                 ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source),
@@ -347,20 +349,18 @@ def _convert_to_webp(
             try:
                 _run_ffmpeg(command)
                 _validate_animation(
-                    ffprobe, candidate, "webp",
+                    ffprobe,
+                    candidate,
+                    "webp",
                     expected_frames=source_frames,
                     expected_duration=source_duration,
                 )
-                if candidate.stat().st_size > _MAX_WEBP_BYTES:
-                    raise RuntimeError(
-                        f"Animated WebP exceeds the 20 MiB limit "
-                        f"({candidate.stat().st_size / 1024 / 1024:.2f} MiB)."
-                    )
-                candidate.replace(target)
-                return
             except (RuntimeError, subprocess.CalledProcessError, OSError) as error:
                 last_error = error
                 candidate.unlink(missing_ok=True)
+                continue
+            candidate.replace(target)
+            return
         raise RuntimeError(
             "Could not create a valid animated WebP within the 20 MiB limit "
             "without reducing the short edge below 640 px. "
