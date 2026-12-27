@@ -262,6 +262,7 @@ def _has_alpha(pixel_format: Any) -> bool:
         ("yuva", "gbrap", "rgba", "bgra", "argb", "abgr", "ya", "ayuv")
     )
 
+
 def _webp_animation_info(path: Path) -> dict[str, Any]:
     """Inspect WebP canvas, alpha, loop count, and every animation frame."""
     data = path.read_bytes()
