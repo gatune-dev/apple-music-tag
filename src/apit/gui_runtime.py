@@ -19,9 +19,10 @@ def configure_portable_data_directory(
     is_frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     if not is_frozen:
         return None
-    data_directory = Path(
-        executable if executable is not None else sys.executable
-    ).resolve().parent / "RuntimeData"
+    data_directory = (
+        Path(executable if executable is not None else sys.executable).resolve().parent
+        / "RuntimeData"
+    )
     environment.setdefault("APIT_DATA_DIR", str(data_directory))
     return Path(environment["APIT_DATA_DIR"]).expanduser()
 def configure_tcl_tk_environment(
@@ -63,9 +64,7 @@ def configure_tcl_tk_environment(
         tk_roots = (root / "tcl", root / "_tk_data")
         for tcl_root in tcl_roots:
             tcl_candidates = sorted(
-                path.parent
-                for path in tcl_root.glob("tcl*/init.tcl")
-                if path.is_file()
+                path.parent for path in tcl_root.glob("tcl*/init.tcl") if path.is_file()
             )
             for tk_root in tk_roots:
                 tk_candidates = {
