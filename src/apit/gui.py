@@ -7,8 +7,14 @@ import os
 import queue
 import sys
 import threading
+import time
 import traceback
-from apit.gui_logging import format_log_entry, read_appended_log
+from apit.gui_logging import (
+    cleanup_expired_logs,
+    default_logs_directory,
+    format_log_entry,
+    read_logs_created_since,
+)
 from pathlib import Path
 
 
@@ -149,6 +155,12 @@ def main() -> None:
 
     configure_portable_data_directory()
     configure_tcl_tk_environment()
+    try:
+        expired_log_count = cleanup_expired_logs(default_logs_directory())
+        log_cleanup_error = None
+    except OSError as error:
+        expired_log_count = 0
+        log_cleanup_error = str(error)
 
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
@@ -483,6 +495,11 @@ def main() -> None:
             append_lidarr_log(f"Clipboard copy failed: {error}")
 
     append_lidarr_log("Lidarr integration diagnostics opened. API keys and other secrets are never written to this log.")
+    append_lidarr_log("Diagnostic details are displayed here; backup files are kept in Nova Tag\\logs only when the Lidarr service script runs.")
+    if expired_log_count:
+        append_lidarr_log(f"Removed {expired_log_count} diagnostic backup log(s) older than 30 days.")
+    if log_cleanup_error:
+        append_lidarr_log(f"Could not complete 30-day log cleanup: {log_cleanup_error}")
 
     lidarr_log_actions = ttk.Frame(lidarr_frame)
     lidarr_log_actions.pack(fill="x", pady=(0, 8))
@@ -636,21 +653,7 @@ def main() -> None:
         append_lidarr_log("Starting managed Custom Script registration.")
         append_lidarr_log(f"Managed script: {lidarr_script_path}")
 
-        script_log_path = lidarr_script_path.with_name("Lidarr-Custom-Script.log")
-        shared_log_path = (
-            Path(os.environ.get("ProgramData", "C:\\ProgramData"))
-            / "Nova Tag" / "Logs" / "Lidarr-Custom-Script.log"
-        )
-        script_log_offsets = {}
-        for candidate in (script_log_path, shared_log_path):
-            try:
-                script_log_offsets[candidate] = (
-                    candidate.stat().st_size if candidate.is_file() else 0
-                )
-            except OSError as error:
-                append_lidarr_log(
-                    f"Could not inspect possible Custom Script log {candidate}: {error}"
-                )
+        script_log_started_at = time.time()
 
         def worker() -> None:
             try:
@@ -666,22 +669,22 @@ def main() -> None:
             except Exception:
                 events.put(("lidarr_setup_error", traceback.format_exc()))
             finally:
-                imported_output = False
-                for candidate, offset in script_log_offsets.items():
-                    try:
-                        script_output = read_appended_log(candidate, offset)
-                    except OSError as error:
-                        events.put(("lidarr_script_output_error", f"{candidate}: {error}"))
-                        continue
-                    if script_output.strip():
-                        events.put(("lidarr_script_output", str(candidate), script_output))
-                        imported_output = True
-                if not imported_output:
-                    events.put((
-                        "lidarr_script_output_missing",
-                        "No new Custom Script log was created. Checked: "
-                        + "; ".join(str(path) for path in script_log_offsets),
-                    ))
+                try:
+                    script_logs = read_logs_created_since(
+                        default_logs_directory(), script_log_started_at
+                    )
+                except OSError as error:
+                    events.put(("lidarr_script_output_error", str(error)))
+                else:
+                    if script_logs:
+                        for log_path, script_output in script_logs:
+                            events.put(("lidarr_script_output", str(log_path), script_output))
+                    else:
+                        events.put((
+                            "lidarr_script_output_missing",
+                            "Lidarr did not create a diagnostic backup in the Nova Tag logs folder. "
+                            "The API response above is the available failure detail.",
+                        ))
 
         threading.Thread(target=worker, daemon=True).start()
 
