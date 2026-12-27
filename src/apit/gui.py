@@ -420,6 +420,9 @@ def main() -> None:
         root.clipboard_clear()
         root.clipboard_append(content)
         lidarr_status.set("Lidarr log copied to the clipboard.")
+        append_lidarr_log("The visible log was copied to the clipboard.")
+
+    append_lidarr_log("Lidarr integration diagnostics opened. API keys and other secrets are never written to this log.")
 
     lidarr_log_actions = ttk.Frame(lidarr_frame)
     lidarr_log_actions.pack(fill="x", pady=(0, 8))
@@ -449,10 +452,12 @@ def main() -> None:
     def copy_lidarr_script_path() -> None:
         if lidarr_script_path is None or not lidarr_script_path.is_file():
             lidarr_status.set("The managed script is not present in this build yet.")
+            append_lidarr_log("Cannot copy the integration script path: managed script is not present in this build.")
             return
         root.clipboard_clear()
         root.clipboard_append(str(lidarr_script_path))
         lidarr_status.set("Integration script path copied. Add it in Lidarr under Settings > Connect > Custom Script.")
+        append_lidarr_log(f"Integration script path copied: {lidarr_script_path}")
 
     copy_script_button = ttk.Button(
         lidarr_frame,
