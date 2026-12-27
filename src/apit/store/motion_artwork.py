@@ -199,7 +199,7 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
             "v:0",
             "-show_frames",
             "-show_entries",
-            "stream=codec_name,width,height,duration:format=duration:"
+            "stream=codec_name,width,height,duration,pix_fmt:format=duration:"
             "frame=media_type,best_effort_timestamp_time,pkt_duration_time",
             "-of",
             "json",
@@ -235,6 +235,24 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     return stream
 
 
+def _frame_timestamps(frames: list[Any]) -> list[float]:
+    timestamps = []
+    for frame in frames:
+        if not isinstance(frame, Mapping):
+            raise TypeError("FFprobe returned invalid animation frame metadata.")
+        try:
+            timestamps.append(float(str(frame["best_effort_timestamp_time"])))
+        except (KeyError, ValueError) as error:
+            raise RuntimeError("Could not validate animation frame timing.") from error
+    return timestamps
+
+
+def _has_alpha(pixel_format: Any) -> bool:
+    value = str(pixel_format or "").casefold()
+    return value.startswith(
+        ("yuva", "gbrap", "rgba", "bgra", "argb", "abgr", "ya", "ayuv")
+    )
+
 def _validate_webp_infinite_loop(path: Path) -> None:
     """Require an infinite animation loop in the WebP ANIM chunk."""
     data = path.read_bytes()
@@ -266,6 +284,8 @@ def _validate_animation(
     *,
     expected_frames: int | None = None,
     expected_duration: float | None = None,
+    expected_timestamps: list[float] | None = None,
+    expected_alpha: bool | None = None,
     max_bytes: int = _MAX_WEBP_BYTES,
 ) -> dict[str, Any]:
     if not path.is_file():
@@ -308,6 +328,17 @@ def _validate_animation(
             "Animation duration changed during conversion "
             f"({expected_duration:.3f}s to {probe['duration_seconds']:.3f}s)."
         )
+    if expected_timestamps is not None:
+        actual_timestamps = _frame_timestamps(probe["frames"])
+        if len(actual_timestamps) != len(expected_timestamps) or any(
+            abs(actual - expected) > 0.02
+            for actual, expected in zip(
+                actual_timestamps, expected_timestamps, strict=True
+            )
+        ):
+            raise RuntimeError("Animation frame timing changed during conversion.")
+    if expected_alpha and not _has_alpha(probe.get("pix_fmt")):
+        raise RuntimeError("Animated WebP lost source transparency.")
     _validate_webp_infinite_loop(path)
     return probe
 
@@ -365,6 +396,8 @@ def _convert_to_webp(
         raise TypeError("The original motion video has invalid dimensions.")
     source_frames = len(source_probe["frames"])
     source_duration = source_probe["duration_seconds"]
+    source_timestamps = _frame_timestamps(source_probe["frames"])
+    source_has_alpha = _has_alpha(source_probe.get("pix_fmt"))
     attempts = _conversion_attempts(source_width, source_height)
     target.parent.mkdir(parents=True, exist_ok=True)
     last_error: Exception | None = None
@@ -395,6 +428,8 @@ def _convert_to_webp(
                     "webp",
                     expected_frames=source_frames,
                     expected_duration=source_duration,
+                    expected_timestamps=source_timestamps,
+                    expected_alpha=source_has_alpha,
                 )
             except (RuntimeError, subprocess.CalledProcessError, OSError) as error:
                 last_error = error
