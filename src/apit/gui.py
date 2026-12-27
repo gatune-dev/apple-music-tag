@@ -1,0 +1,422 @@
+"""Small standalone album-folder interface for Nova Tag | Enhanced Apple Music Tagging."""
+
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import sys
+import threading
+import traceback
+from pathlib import Path
+
+
+class _QueueLogHandler(logging.Handler):
+    def __init__(self, events: queue.Queue[tuple]) -> None:
+        super().__init__()
+        self.events = events
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.events.put(("log", self.format(record)))
+
+
+def choose_edition_dialog(root, tk, ttk, candidates, format_candidate):
+    """Show a scrollable edition picker with permanently visible action buttons."""
+    dialog = tk.Toplevel(root)
+    dialog.title("Choose Apple Music edition")
+    dialog.configure(background="#202124")
+    dialog.transient(root)
+    screen_height = dialog.winfo_screenheight()
+    screen_width = dialog.winfo_screenwidth()
+    width = min(780, max(560, screen_width - 80))
+    height = min(620, max(360, screen_height - 100))
+    dialog.geometry(f"{width}x{height}")
+    dialog.minsize(min(width, 360), min(height, 320))
+    dialog.columnconfigure(0, weight=1)
+    dialog.rowconfigure(1, weight=1)
+
+    ttk.Label(
+        dialog,
+        text="Select the matching Apple Music edition, or paste its official URL.",
+        wraplength=width - 40,
+    ).grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 8))
+
+    list_frame = ttk.Frame(dialog)
+    list_frame.grid(row=1, column=0, sticky="nsew", padx=12)
+    list_frame.columnconfigure(0, weight=1)
+    list_frame.rowconfigure(0, weight=1)
+    listing = tk.Listbox(
+        list_frame,
+        background="#17191c",
+        foreground="#e8eaed",
+        selectbackground="#365b85",
+        selectforeground="#ffffff",
+        activestyle="dotbox",
+        relief="flat",
+        exportselection=False,
+    )
+    scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=listing.yview)
+    listing.configure(yscrollcommand=scrollbar.set)
+    listing.grid(row=0, column=0, sticky="nsew")
+    scrollbar.grid(row=0, column=1, sticky="ns")
+
+    for index, item in enumerate(candidates, start=1):
+        candidate = item.candidate
+        listing.insert(
+            "end",
+            f"{index}. {candidate.title} — {candidate.artist} "
+            f"({candidate.track_count} tracks, {item.score:.1f}/100)",
+        )
+    if candidates:
+        listing.selection_set(0)
+        listing.activate(0)
+
+    detail = tk.Text(
+        dialog,
+        height=5,
+        wrap="word",
+        background="#17191c",
+        foreground="#bdc1c6",
+        relief="flat",
+        padx=8,
+        pady=6,
+    )
+    detail.grid(row=2, column=0, sticky="ew", padx=12, pady=(8, 6))
+
+    def show_detail(_event=None):
+        selection = listing.curselection()
+        if not selection:
+            return
+        detail.configure(state="normal")
+        detail.delete("1.0", "end")
+        detail.insert(
+            "end", format_candidate(candidates[selection[0]], selection[0] + 1)
+        )
+        detail.configure(state="disabled")
+
+    listing.bind("<<ListboxSelect>>", show_detail)
+    show_detail()
+
+    url_value = tk.StringVar()
+    url_row = ttk.Frame(dialog)
+    url_row.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 8))
+    ttk.Label(url_row, text="Apple Music URL:").pack(side="left")
+    ttk.Entry(url_row, textvariable=url_value).pack(
+        side="left", fill="x", expand=True, padx=(8, 0)
+    )
+
+    result = {"choice": None}
+
+    def choose_selected(_event=None):
+        selection = listing.curselection()
+        if selection:
+            result["choice"] = selection[0] + 1
+            dialog.destroy()
+
+    def choose_url():
+        value = url_value.get().strip()
+        if value:
+            result["choice"] = value
+            dialog.destroy()
+
+    def cancel():
+        dialog.destroy()
+
+    buttons = ttk.Frame(dialog)
+    buttons.grid(row=4, column=0, sticky="ew", padx=12, pady=(0, 12))
+    ttk.Button(buttons, text="Cancel", command=cancel).pack(side="right")
+    ttk.Button(buttons, text="Use Apple Music URL", command=choose_url).pack(
+        side="right", padx=(0, 8)
+    )
+    ttk.Button(buttons, text="Select edition", command=choose_selected).pack(
+        side="right", padx=(0, 8)
+    )
+    listing.bind("<Double-Button-1>", choose_selected)
+    dialog.protocol("WM_DELETE_WINDOW", cancel)
+    dialog.grab_set()
+    dialog.focus_set()
+    root.wait_window(dialog)
+    return result["choice"]
+
+
+def main() -> None:
+    """Open the GUI and run the same album-finalization engine as Lidarr."""
+    from apit.gui_runtime import configure_tcl_tk_environment
+
+    configure_tcl_tk_environment()
+
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+
+    import mutagen
+
+    from apit.command_result import CommandResult
+    from apit.commands.review import format_candidate, review_album
+    from apit.file_types import file_types
+    from apit.store.album_search import CandidateScore
+    from apit.store.processing_state import ProcessingStateStore
+
+    root = tk.Tk()
+    root.title("Nova Tag | Enhanced Apple Music Tagging")
+    root.geometry("820x600")
+    root.minsize(640, 420)
+    root.configure(background="#202124")
+    style = ttk.Style(root)
+    if "clam" in style.theme_names():
+        style.theme_use("clam")
+    style.configure("TFrame", background="#202124")
+    style.configure("TLabel", background="#202124", foreground="#e8eaed")
+    style.configure(
+        "TButton",
+        background="#35383d",
+        foreground="#f1f3f4",
+        bordercolor="#5f6368",
+        padding=(9, 5),
+    )
+    style.map(
+        "TButton",
+        background=[("active", "#45494f"), ("disabled", "#292b2f")],
+        foreground=[("disabled", "#8a8d91")],
+    )
+    style.configure(
+        "TEntry",
+        fieldbackground="#292b2f",
+        foreground="#f1f3f4",
+        insertcolor="#f1f3f4",
+        bordercolor="#5f6368",
+    )
+    style.configure(
+        "Vertical.TScrollbar",
+        background="#35383d",
+        troughcolor="#202124",
+        bordercolor="#202124",
+        arrowcolor="#e8eaed",
+    )
+    folder_value = tk.StringVar()
+    status_value = tk.StringVar(value="Choose a folder containing one album.")
+    events: queue.Queue[tuple] = queue.Queue()
+    gui_log_handler = _QueueLogHandler(events)
+    gui_log_handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    root_logger = logging.getLogger()
+    root_logger.addHandler(gui_log_handler)
+    root_logger.setLevel(logging.INFO)
+    mp4_writer_module = sys.modules.get("apit.file_types.mp4.update")
+    mp4_handler = file_types.get("m4a")
+    mp4_handler_module = (
+        sys.modules.get(mp4_handler.__module__) if mp4_handler is not None else None
+    )
+    logging.info(
+        "Runtime identity: Python %s; executable=%s; GUI module=%s; "
+        "review module=%s; MP4 writer module=%s; MP4 handler=%s; "
+        "handler module=%s; Mutagen version=%s; Mutagen module=%s",
+        sys.version.split()[0],
+        sys.executable,
+        Path(__file__).resolve(),
+        Path(review_album.__code__.co_filename).resolve(),
+        getattr(mp4_writer_module, "__file__", "(not loaded)"),
+        (
+            f"{mp4_handler.__module__}.{getattr(mp4_handler, '__qualname__', '(unknown)')}"
+            if mp4_handler is not None
+            else "(not registered)"
+        ),
+        getattr(mp4_handler_module, "__file__", "(not loaded)"),
+        getattr(mutagen, "__version__", "(unknown)"),
+        getattr(mutagen, "__file__", "(unknown)"),
+    )
+    running = False
+
+    frame = ttk.Frame(root, padding=12)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text="Album folder").pack(anchor="w")
+    folder_row = ttk.Frame(frame)
+    folder_row.pack(fill="x", pady=(4, 10))
+    ttk.Entry(folder_row, textvariable=folder_value).pack(
+        side="left", fill="x", expand=True
+    )
+
+    def browse() -> None:
+        chosen = filedialog.askdirectory(title="Select an album folder")
+        if chosen:
+            folder_value.set(chosen)
+
+    browse_button = ttk.Button(folder_row, text="Browse…", command=browse)
+    browse_button.pack(side="left", padx=(8, 0))
+    log_frame = ttk.Frame(frame)
+    log_frame.pack(fill="both", expand=True)
+    log = tk.Text(
+        log_frame,
+        wrap="word",
+        state="disabled",
+        height=22,
+        background="#17191c",
+        foreground="#e8eaed",
+        insertbackground="#e8eaed",
+        selectbackground="#3c526f",
+        relief="flat",
+        padx=8,
+        pady=8,
+    )
+    log.pack(side="left", fill="both", expand=True)
+    scrollbar = ttk.Scrollbar(log_frame, orient="vertical", command=log.yview)
+    log.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right", fill="y")
+
+    def append_log(message: str) -> None:
+        log.configure(state="normal")
+        log.insert("end", message + "\n")
+        log.see("end")
+        log.configure(state="disabled")
+
+    controls = ttk.Frame(frame)
+    controls.pack(fill="x", pady=(10, 0))
+    preview_button = ttk.Button(controls, text="Preview only")
+    preview_button.pack(side="left")
+    process_button = ttk.Button(controls, text="Process album")
+    process_button.pack(side="left", padx=(8, 0))
+    ttk.Label(controls, textvariable=status_value).pack(side="left", padx=(12, 0))
+    progress_bar = ttk.Progressbar(
+        controls, mode="indeterminate", length=150, maximum=100
+    )
+
+    def select_edition(candidates: list[CandidateScore]) -> int | str | None:
+        ready = threading.Event()
+        result: dict[str, int | str | None] = {"choice": None}
+        events.put(("choose", candidates, ready, result))
+        ready.wait()
+        return result["choice"]
+
+    def start(*, preview_only: bool) -> None:
+        nonlocal running
+        text = folder_value.get().strip()
+        if not text:
+            messagebox.showwarning(
+                "Album folder required", "Choose an album folder first."
+            )
+            return
+        folder = Path(text)
+        if not folder.is_dir():
+            messagebox.showerror(
+                "Folder not found", f"The selected folder does not exist:\n{folder}"
+            )
+            return
+        if running:
+            return
+        running = True
+        preview_button.configure(state="disabled")
+        process_button.configure(state="disabled")
+        browse_button.configure(state="disabled")
+        status_value.set(
+            "Preparing read-only preview…" if preview_only else "Processing album…"
+        )
+        label = "Preview" if preview_only else "Processing"
+        append_log(f"\n--- {label} album: {folder} ---")
+
+        def worker() -> None:
+            try:
+                _selected, result = review_album(
+                    folder,
+                    interactive=True,
+                    state_store=None if preview_only else ProcessingStateStore(),
+                    force=not preview_only,
+                    preview_only=preview_only,
+                    output_fn=lambda line: events.put(("log", line)),
+                    select_candidate_fn=select_edition,
+                    progress_fn=lambda message: events.put(("progress", message)),
+                )
+                events.put(("finished", result, None, preview_only))
+            except Exception as error:
+                events.put(("log", traceback.format_exc()))
+                events.put(("finished", CommandResult.FAIL, error, preview_only))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    preview_button.configure(command=lambda: start(preview_only=True))
+    process_button.configure(command=lambda: start(preview_only=False))
+
+    def poll() -> None:
+        nonlocal running
+        try:
+            while True:
+                event = events.get_nowait()
+                if event[0] == "log":
+                    append_log(event[1])
+                elif event[0] == "choose":
+                    candidates, ready, result = event[1:]
+                    result["choice"] = choose_edition_dialog(
+                        root, tk, ttk, candidates, format_candidate
+                    )
+                    ready.set()
+                elif event[0] == "progress":
+                    status_value.set(event[1])
+                    append_log(event[1])
+                    if not progress_bar.winfo_ismapped():
+                        progress_bar.pack(side="right", padx=(8, 0))
+                        progress_bar.start(12)
+                elif event[0] == "finished":
+                    result, error, was_preview = event[1:]
+                    progress_bar.stop()
+                    progress_bar.pack_forget()
+                    running = False
+                    preview_button.configure(state="normal")
+                    process_button.configure(state="normal")
+                    browse_button.configure(state="normal")
+                    if error is not None:
+                        status_value.set("Processing failed.")
+                        messagebox.showerror("Nova Tag error", str(error))
+                    elif result is CommandResult.SUCCESS:
+                        status_value.set(
+                            "Preview complete — no files changed."
+                            if was_preview
+                            else "Completed."
+                        )
+                    elif result is CommandResult.NEEDS_REVIEW:
+                        status_value.set("Manual review is required.")
+                    else:
+                        status_value.set("Processing failed; see the log.")
+        except queue.Empty:
+            pass
+        root.after(100, poll)
+
+    def close_window() -> None:
+        if running:
+            messagebox.showwarning(
+                "Processing in progress",
+                "Please wait until album processing has finished before closing Nova Tag.",
+            )
+            return
+        root_logger.removeHandler(gui_log_handler)
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close_window)
+    root.after(100, poll)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        error_text = traceback.format_exc()
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror(
+                "Nova Tag | Enhanced Apple Music Tagging could not start",
+                "Nova Tag encountered a startup error. Details:\n\n" + error_text,
+            )
+            root.destroy()
+        except Exception:
+            data_directory = Path(
+                os.environ.get("APIT_DATA_DIR")
+                or (Path.home() / ".local" / "share" / "Apit-Nova-Tagger")
+            )
+            try:
+                data_directory.mkdir(parents=True, exist_ok=True)
+                (data_directory / "startup-error.log").write_text(
+                    error_text, encoding="utf-8"
+                )
+            except OSError:
+                pass

@@ -1,0 +1,57 @@
+"""Runtime setup helpers for the standalone graphical interface."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+from collections.abc import MutableMapping
+
+
+def configure_tcl_tk_environment(
+    *,
+    base_prefix: str | Path | None = None,
+    environ: MutableMapping[str, str] | None = None,
+) -> None:
+    """Locate the Tcl/Tk scripts shipped with Python before importing tkinter.
+
+    Python installations on Windows do not all place these scripts in the
+    same directory. Prefer valid explicit environment settings, then discover
+    a matching Tcl/Tk pair beneath the active Python base prefix.
+    """
+    environment = os.environ if environ is None else environ
+    root = Path(sys.base_prefix if base_prefix is None else base_prefix)
+
+    configured_tcl = environment.get("TCL_LIBRARY")
+    configured_tk = environment.get("TK_LIBRARY")
+    if (
+        configured_tcl
+        and configured_tk
+        and (Path(configured_tcl) / "init.tcl").is_file()
+        and (Path(configured_tk) / "tk.tcl").is_file()
+    ):
+        return
+
+    tcl_root = root / "tcl"
+    tcl_candidates = sorted(
+        path.parent for path in tcl_root.glob("tcl*/init.tcl") if path.is_file()
+    )
+    tk_candidates = {
+        path.parent.name.removeprefix("tk"): path.parent
+        for path in tcl_root.glob("tk*/tk.tcl")
+        if path.is_file()
+    }
+    for tcl_path in tcl_candidates:
+        version = tcl_path.name.removeprefix("tcl")
+        tk_path = tk_candidates.get(version)
+        if tk_path is not None:
+            environment["TCL_LIBRARY"] = str(tcl_path)
+            environment["TK_LIBRARY"] = str(tk_path)
+            return
+
+    raise RuntimeError(
+        "Nova Tagger could not locate the Tcl/Tk files required by its Windows "
+        "interface. Repair or reinstall Python 3.12+ with the Tcl/Tk and IDLE "
+        "optional feature enabled, then launch Nova Tagger again. "
+        f"Python base directory checked: {root}"
+    )
