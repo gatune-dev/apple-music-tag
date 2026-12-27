@@ -411,7 +411,7 @@ def main() -> None:
     def append_lidarr_log(message: str) -> None:
         timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
         lidarr_log.configure(state="normal")
-        lidarr_log.insert("end", f"[{timestamp}] {message}\\n")
+        lidarr_log.insert("end", f"[{timestamp}] {message}" + chr(10))
         lidarr_log.see("end")
         lidarr_log.configure(state="disabled")
 
