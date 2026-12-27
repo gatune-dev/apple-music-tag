@@ -13,6 +13,8 @@ import platform
 import re
 import shutil
 import subprocess
+
+from apit.process import run_hidden
 import sys
 import tempfile
 from urllib.request import urlopen
@@ -169,7 +171,7 @@ def check_dependency(spec: DependencySpec) -> DependencyCheck:
             )
         try:
             # The executable comes from the managed folder or PATH; no shell is used.
-            result = subprocess.run(  # noqa: S603 - trusted executable and fixed arguments.
+            result = run_hidden(  # noqa: S603 - trusted executable and fixed arguments.
                 [location, "-version"],
                 check=False,
                 capture_output=True,

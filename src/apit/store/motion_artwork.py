@@ -13,6 +13,8 @@ import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 import subprocess
+
+from apit.process import run_hidden
 import tempfile
 import time
 from typing import Any
@@ -175,7 +177,7 @@ def _select_highest_quality_hls_variant(hls_url: str) -> str:
 
 
 def _run_ffmpeg(command: list[str]) -> None:
-    subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
         command,
         check=True,
         capture_output=True,
@@ -200,7 +202,7 @@ _WEBP_RESOLUTION_RETRIES = (
 
 
 def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
-    result = subprocess.run(  # noqa: S603 - FFprobe is resolved from managed tools or PATH.
+    result = run_hidden(  # noqa: S603 - FFprobe is resolved from managed tools or PATH.
         [
             ffprobe,
             "-v",
@@ -589,7 +591,7 @@ def _legacy_source_video_cache_path(album_id: int, storefront: str) -> Path:
 
 def _validate_source_video(ffprobe: str, ffmpeg: str, path: Path) -> None:
     """Probe and fully decode the retained MP4 before treating it as the original."""
-    result = subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    result = run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
         [
             ffprobe,
             "-v",
@@ -631,7 +633,7 @@ def _validate_source_video(ffprobe: str, ffmpeg: str, path: Path) -> None:
         raise RuntimeError(
             "The downloaded animated-cover master has invalid dimensions."
         )
-    subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
         [
             ffmpeg,
             "-nostdin",
