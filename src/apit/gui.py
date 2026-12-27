@@ -183,7 +183,7 @@ def main() -> None:
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
     root.geometry("860x700")
-    root.minsize(720, 600)
+    root.minsize(720, 560)
     root.configure(background="#202124")
     style = ttk.Style(root)
     if "clam" in style.theme_names():
@@ -505,9 +505,39 @@ def main() -> None:
     lidarr_log_actions.pack(fill="x", pady=(0, 8))
     ttk.Button(
         lidarr_log_actions, text="Copy log", command=copy_lidarr_log
-    ).pack(side="left", ipadx=12, ipady=5)
+    ).pack(side="left")
 
-    ttk.Label(lidarr_frame, text="Integration script").pack(anchor="w")
+    script_heading = ttk.Frame(lidarr_frame)
+    script_heading.pack(fill="x", pady=(0, 4))
+    ttk.Label(script_heading, text="Integration script").pack(side="left")
+    
+    def copy_lidarr_script_path() -> None:
+        if lidarr_script_path is None or not lidarr_script_path.is_file():
+            lidarr_status.set("The managed script is not present in this build yet.")
+            append_lidarr_log("Cannot copy the integration script path: managed script is not present in this build.")
+            return
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(str(lidarr_script_path))
+            root.update_idletasks()
+        except Exception as error:
+            lidarr_status.set("Could not copy the integration script path.")
+            append_lidarr_log(f"Clipboard copy failed: {error}")
+            return
+        lidarr_status.set("Integration script path copied. Add it in Lidarr under Settings > Connect > Custom Script.")
+        append_lidarr_log(f"Integration script path copied: {lidarr_script_path}")
+
+    copy_script_button = ttk.Button(
+        script_heading,
+        text="Copy integration script path",
+        command=copy_lidarr_script_path,
+        state=(
+            "normal"
+            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            else "disabled"
+        ),
+    )
+    copy_script_button.pack(side="right")
     lidarr_script_text = tk.StringVar(
         value=(
             str(lidarr_script_path)
@@ -519,29 +549,7 @@ def main() -> None:
         lidarr_frame,
         textvariable=lidarr_script_text,
         wraplength=650,
-    ).pack(anchor="w", pady=(4, 6))
-
-    def copy_lidarr_script_path() -> None:
-        if lidarr_script_path is None or not lidarr_script_path.is_file():
-            lidarr_status.set("The managed script is not present in this build yet.")
-            append_lidarr_log("Cannot copy the integration script path: managed script is not present in this build.")
-            return
-        root.clipboard_clear()
-        root.clipboard_append(str(lidarr_script_path))
-        lidarr_status.set("Integration script path copied. Add it in Lidarr under Settings > Connect > Custom Script.")
-        append_lidarr_log(f"Integration script path copied: {lidarr_script_path}")
-
-    copy_script_button = ttk.Button(
-        lidarr_frame,
-        text="Copy integration script path",
-        command=copy_lidarr_script_path,
-        state=(
-            "normal"
-            if lidarr_script_path is not None and lidarr_script_path.is_file()
-            else "disabled"
-        ),
-    )
-    copy_script_button.pack(anchor="w", pady=(0, 12))
+    ).pack(anchor="w", pady=(0, 8))
     ttk.Label(
         lidarr_frame,
         text="Install and test registers Nova Tag for Lidarr Release Import and Upgrade events, then asks Lidarr to run a safe script test. No album is processed during setup.",
