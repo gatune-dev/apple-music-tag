@@ -40,7 +40,8 @@ def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(monkey
     assert (tmp_path / 'cover-animated-original.mp4').is_file()
 
 def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
-    source = tmp_path / 'source.mp4'; source.write_bytes(b'source')
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
     target = tmp_path / 'cover-animated.webp'
     monkeypatch.setattr(motion_artwork, '_probe_video', lambda *args: {'width': 1600, 'height': 1600, 'frames': [{}, {}], 'duration_seconds': 2.0})
     commands = []
@@ -49,7 +50,8 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
         Path(command[-1]).write_bytes(b'x' * (21 * 1024 * 1024 if len(commands) == 1 else 1024))
     monkeypatch.setattr(motion_artwork, '_run_ffmpeg', fake_run)
     def validate(_ffprobe, path, _codec, **kwargs):
-        if path.stat().st_size > motion_artwork._MAX_WEBP_BYTES: raise RuntimeError('oversized')
+        if path.stat().st_size > motion_artwork._MAX_WEBP_BYTES:
+            raise RuntimeError("oversized")
     monkeypatch.setattr(motion_artwork, '_validate_animation', validate)
     motion_artwork._convert_to_webp('ffmpeg', 'ffprobe', source, target)
     assert len(commands) == 2
@@ -69,15 +71,16 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
 
 def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path):
     source = tmp_path / 'source.mp4'; source.write_bytes(b'source')
-    target = tmp_path / 'cover-animated.webp'; target.write_bytes(b'previous valid artwork')
+    target = tmp_path / "cover-animated.webp"
+    target.write_bytes(b"previous valid artwork")
     monkeypatch.setattr(motion_artwork, '_probe_video', lambda *args: {'width': 1024, 'height': 1024, 'frames': [{}, {}], 'duration_seconds': 2.0})
     def fail_attempt(command):
         Path(command[-1]).write_bytes(b'bad')
         raise RuntimeError('encoder failed')
     monkeypatch.setattr(motion_artwork, '_run_ffmpeg', fail_attempt)
-    with pytest.raises(RuntimeError, match='20 MiB'):
-        motion_artwork._convert_to_webp('ffmpeg', 'ffprobe', source, target)
-    assert target.read_bytes() == b'previous valid artwork'
+    with pytest.raises(RuntimeError, match="20 MiB"):
+        motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+    assert target.read_bytes() == b"previous valid artwork"
     assert list(tmp_path.glob('.webp-attempt-*')) == []
 
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
