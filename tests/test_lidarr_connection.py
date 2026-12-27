@@ -117,7 +117,7 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
             return Response(schema)
         if request.full_url.endswith("/api/v1/notification"):
             return Response([])
-        if request.full_url.endswith("/api/v1/notification?forceSave=true"):
+        if request.full_url.endswith("/api/v1/notification?forceSave=false"):
             payload = json.loads(request.data.decode("utf-8"))
             assert payload["name"] == "Nova Tag (managed)"
             assert payload["fields"][0]["value"] == str(script.resolve())

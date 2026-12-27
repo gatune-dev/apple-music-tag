@@ -279,7 +279,7 @@ def ensure_lidarr_custom_script(
         saved = _api_request(
             connection,
             "POST",
-            "/api/v1/notification?forceSave=true",
+            "/api/v1/notification?forceSave=false",
             payload=resource,
             opener=opener,
         )
@@ -326,6 +326,46 @@ def test_lidarr_custom_script(
         return False, str(error)
     return True, "Lidarr's Custom Script test completed successfully."
 
+
+def get_lidarr_script_diagnostics(
+    connection: LidarrConnection,
+    *,
+    opener: Callable = urlopen,
+) -> str:
+    """Retrieve Lidarr's own Custom Script process output through its authenticated API."""
+    matching: list[str] = []
+    markers = ("customscript", "external script", "script output", "script exited")
+    for level in ("debug", "error"):
+        payload = _api_request(
+            connection,
+            "GET",
+            f"/api/v1/log?page=1&pageSize=200&sortDirection=descending&level={level}",
+            opener=opener,
+        )
+        records = payload.get("records", []) if isinstance(payload, dict) else []
+        if not isinstance(records, list):
+            continue
+        for record in reversed(records):
+            if not isinstance(record, dict):
+                continue
+            message = str(record.get("message") or "")
+            logger = str(record.get("logger") or "")
+            exception = str(record.get("exception") or "")
+            combined = " ".join((logger, message, exception))
+            if not any(marker in combined.casefold() for marker in markers):
+                continue
+            timestamp = str(record.get("time") or "")
+            matching.append(
+                f"{timestamp} [{level.upper()}] {logger}: {message}"
+                + (f"\\n{exception}" if exception else "")
+            )
+    if not matching:
+        return (
+            "Lidarr's log API returned no Custom Script process details. "
+            "Temporarily set Lidarr Settings > General > Log Level to Debug, "
+            "retry the script test, and Nova Tag will retrieve the captured output."
+        )
+    return "\\n".join(matching[-80:])
 
 
 @dataclass(frozen=True)

@@ -178,7 +178,7 @@ def main() -> None:
         discover_lidarr,
         check_lidarr_connection,
         ensure_lidarr_custom_script,
-        test_lidarr_custom_script,
+        test_lidarr_custom_script,\n        get_lidarr_script_diagnostics,
         remove_lidarr_custom_script,
     )
 
@@ -712,6 +712,13 @@ def main() -> None:
                     connection, setup.notification_id
                 )
                 events.put(("lidarr_setup_tested", setup.notification_id, success, message))
+                if not success:
+                    try:
+                        diagnostics = get_lidarr_script_diagnostics(connection)
+                    except Exception as diagnostic_error:
+                        events.put(("lidarr_api_diagnostics", f"Could not retrieve Lidarr's own logs: {diagnostic_error}"))
+                    else:
+                        events.put(("lidarr_api_diagnostics", diagnostics))
             except Exception:
                 events.put(("lidarr_setup_error", traceback.format_exc()))
             finally:
@@ -823,6 +830,9 @@ def main() -> None:
                     lidarr_log.see("end")
                     lidarr_log.configure(state="disabled")
                     append_lidarr_log("Custom Script stdout/stderr and exit diagnostics are now included above.")
+                elif event[0] == "lidarr_api_diagnostics":
+                    append_lidarr_log("Lidarr's own Custom Script diagnostics:")
+                    append_lidarr_log(event[1])
                 elif event[0] == "lidarr_script_output_missing":
                     append_lidarr_log(event[1])
                 elif event[0] == "lidarr_script_output_error":
