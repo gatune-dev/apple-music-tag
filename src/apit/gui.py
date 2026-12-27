@@ -557,7 +557,7 @@ def _run_lidarr_event() -> int:
     data_directory.mkdir(parents=True, exist_ok=True)
     log_path = data_directory / "lidarr-integration.log"
     with log_path.open("a", encoding="utf-8") as log_file:
-        log_file.write("\\n--- Lidarr event invocation ---\\n")
+        log_file.write("\n--- Lidarr event invocation ---\n")
         log_file.flush()
         with redirect_stdout(log_file), redirect_stderr(log_file):
             return lidarr_main()

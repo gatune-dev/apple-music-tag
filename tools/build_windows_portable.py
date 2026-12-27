@@ -111,12 +111,12 @@ def main() -> None:
         encoding="utf-8",
     )
     lidarr_launcher = (
-        "@echo off\\r\\n"
-        "setlocal\\r\\n"
-        'set "APIT_DATA_DIR=%~dp0RuntimeData"\\r\\n'
-        'set "PYTHONDONTWRITEBYTECODE=1"\\r\\n'
-        '"%~dp0NovaTag.exe" --lidarr-event\\r\\n'
-        "exit /b %errorlevel%\\r\\n"
+        "@echo off\r\n"
+        "setlocal\r\n"
+        'set "APIT_DATA_DIR=%~dp0RuntimeData"\r\n'
+        'set "PYTHONDONTWRITEBYTECODE=1"\r\n'
+        '"%~dp0NovaTag.exe" --lidarr-event\r\n'
+        "exit /b %errorlevel%\r\n"
     )
     (output_directory / "Lidarr Custom Script.bat").write_text(
         lidarr_launcher, encoding="utf-8"
