@@ -165,7 +165,7 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     if not ffmpeg or not ffprobe:
         pytest.skip("FFmpeg and FFprobe are required for this integration test.")
     source = tmp_path / "source.mp4"
-    subprocess.run(
+    subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
         [
             ffmpeg,
             "-nostdin",
