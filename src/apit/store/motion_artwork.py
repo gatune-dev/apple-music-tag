@@ -305,6 +305,7 @@ def _validate_webp_infinite_loop(path: Path) -> None:
     """Validate the WebP animation loop and frame chunks."""
     _webp_animation_info(path)
 
+
 def _validate_animation(
     ffprobe: str,
     path: Path,
@@ -354,12 +355,9 @@ def _validate_animation(
         raise RuntimeError(
             f"Animation frame count changed from {expected_frames} to {frames}."
         )
-    if (
-        expected_duration is not None
-        and (
-            abs(probe["duration_seconds"] - expected_duration) > 0.10
-            or abs(sum(frame_durations) - expected_duration) > 0.10
-        )
+    if expected_duration is not None and (
+        abs(probe["duration_seconds"] - expected_duration) > 0.10
+        or abs(sum(frame_durations) - expected_duration) > 0.10
     ):
         raise RuntimeError(
             "Animation duration changed during conversion "
