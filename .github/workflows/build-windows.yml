@@ -2,15 +2,6 @@ name: Windows portable build
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/build-windows.yml"
-      - "NovaTag.spec"
-      - "pyproject.toml"
-      - "src/apit/**"
-      - "tools/build_windows_portable.py"
-      - "tools/requirements-build.txt"
 
 permissions:
   contents: read
@@ -38,7 +29,7 @@ jobs:
         run: uv sync --frozen --group dev --python 3.13
 
       - name: Install pinned PyInstaller build dependency
-        run: uv pip install --python .venv\Scripts\python.exe -r tools/requirements-build.txt
+        run: uv pip install --python .venv\\Scripts\\python.exe -r tools/requirements-build.txt
 
       - name: Build portable application and bundle FFmpeg
         run: uv run --no-sync --python 3.13 python tools/build_windows_portable.py
