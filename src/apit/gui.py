@@ -183,7 +183,7 @@ def main(*, wake_on_start: bool = False) -> None:
         remove_lidarr_custom_script,
     )
     from apit.lidarr_monitor import LidarrAlbumImport, LidarrHistoryMonitor
-    from apit.lidarr_scheduler import install_lidarr_wake_task, remove_lidarr_wake_task
+    from apit.lidarr_scheduler import (\n        prepare_lidarr_custom_script,\n        install_lidarr_wake_task,\n        remove_lidarr_wake_task,\n    )
     from apit.single_instance import WindowsSingleInstance
     from apit.lidarr_integration import process_imported_album
 
@@ -477,10 +477,15 @@ def main(*, wake_on_start: bool = False) -> None:
     ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
     ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 2))
     ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 4))
-    lidarr_script_path = (
+    lidarr_source_script_path = (
         Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
         if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parents[2] / "Lidarr Custom Script.bat"
+    )
+    lidarr_script_path = (
+        Path(sys.executable).resolve().parent.parent / "NovaTag" / "LidarrCustomScript.bat"
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parents[2].parent / "NovaTag" / "LidarrCustomScript.bat"
     )
     lidarr_primary_actions = ttk.Frame(lidarr_frame)
     lidarr_primary_actions.pack(fill="x", pady=(2, 8))
@@ -565,7 +570,7 @@ def main(*, wake_on_start: bool = False) -> None:
     ttk.Label(script_heading, text="Integration script").pack(side="left")
 
     def copy_lidarr_script_path() -> None:
-        if lidarr_script_path is None or not lidarr_script_path.is_file():
+        if lidarr_script_path is None or not lidarr_source_script_path.is_file():
             lidarr_status.set("The managed script is not present in this build yet.")
             append_lidarr_log("Cannot copy the integration script path: managed script is not present in this build.")
             return
@@ -586,7 +591,7 @@ def main(*, wake_on_start: bool = False) -> None:
         command=copy_lidarr_script_path,
         state=(
             "normal"
-            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            if lidarr_script_path is not None and lidarr_source_script_path.is_file()
             else "disabled"
         ),
     )
@@ -594,7 +599,7 @@ def main(*, wake_on_start: bool = False) -> None:
     lidarr_script_text = tk.StringVar(
         value=(
             str(lidarr_script_path)
-            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            if lidarr_script_path is not None and lidarr_source_script_path.is_file()
             else "Integration script not found beside the application."
         )
     )
@@ -898,14 +903,15 @@ def main(*, wake_on_start: bool = False) -> None:
         if connection is None or not active_lidarr["connected"]:
             lidarr_status.set("Test the Lidarr connection successfully before installing the integration.")
             return
-        if not lidarr_script_path.is_file():
-            lidarr_status.set("The managed Lidarr integration script could not be found.")
-            append_lidarr_log(f"Integration script missing: {lidarr_script_path}")
+        if not lidarr_source_script_path.is_file():
+            lidarr_status.set("The bundled Lidarr integration script could not be found.")
+            append_lidarr_log(f"Integration script source missing: {lidarr_source_script_path}")
             return
         lidarr_setup_button.configure(state="disabled")
         lidarr_status.set("Installing the Nova Tag integration and testing it through Lidarr…")
         append_lidarr_log("Starting managed Custom Script registration.")
-        append_lidarr_log(f"Managed script: {lidarr_script_path}")
+        append_lidarr_log(f"Launcher source: {lidarr_source_script_path}")
+        append_lidarr_log(f"Service-safe launcher target: {lidarr_script_path}")
 
         def worker() -> None:
             try:
@@ -915,9 +921,17 @@ def main(*, wake_on_start: bool = False) -> None:
                         "lidarr_api_diagnostics",
                         "WARNING: Lidarr log monitoring did not finish its initial baseline before setup; the wake task will still be tested.",
                     ))
+                prepared_script = prepare_lidarr_custom_script(
+                    lidarr_source_script_path,
+                    lidarr_script_path,
+                )
+                events.put((
+                    "lidarr_script_prepared",
+                    "Prepared the Custom Script in a path without spaces and granted Lidarr LocalService read/execute access to that dedicated folder only.",
+                ))
                 wake_task_message = install_lidarr_wake_task()
                 events.put(("lidarr_wake_task", wake_task_message))
-                setup = ensure_lidarr_custom_script(connection, lidarr_script_path)
+                setup = ensure_lidarr_custom_script(connection, prepared_script)
                 if not setup.success or setup.notification_id is None:
                     events.put(("lidarr_setup_result", setup, None))
                     return
@@ -986,7 +1000,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     append_lidarr_log(f"Result: {result.message}")
                     active_lidarr["connected"] = result.success
                     lidarr_setup_button.configure(
-                        state="normal" if result.success and lidarr_script_path.is_file() else "disabled"
+                        state="normal" if result.success and lidarr_source_script_path.is_file() else "disabled"
                     )
                     lidarr_remove_button.configure(
                         state="normal" if result.success else "disabled"
@@ -1006,6 +1020,8 @@ def main(*, wake_on_start: bool = False) -> None:
                     lidarr_test_button.configure(state="normal")
                     lidarr_status.set("The connection test encountered an unexpected error. See the log.")
                     append_lidarr_log("Connection test failed with an unexpected exception.")
+                    append_lidarr_log(event[1])
+                elif event[0] == "lidarr_script_prepared":
                     append_lidarr_log(event[1])
                 elif event[0] == "lidarr_wake_task":
                     append_lidarr_log(event[1])
@@ -1101,7 +1117,7 @@ def main(*, wake_on_start: bool = False) -> None:
                         state="normal" if active_lidarr["connected"] and not result.removed else "disabled"
                     )
                     lidarr_setup_button.configure(
-                        state="normal" if active_lidarr["connected"] and lidarr_script_path.is_file() else "disabled"
+                        state="normal" if active_lidarr["connected"] and lidarr_source_script_path.is_file() else "disabled"
                     )
                     if result.removed:
                         active_lidarr["notification_id"] = None
@@ -1109,7 +1125,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     lidarr_status.set("Could not remove the integration. See the diagnostic log.")
                     lidarr_remove_button.configure(state="normal")
                     lidarr_setup_button.configure(
-                        state="normal" if active_lidarr["connected"] and lidarr_script_path.is_file() else "disabled"
+                        state="normal" if active_lidarr["connected"] and lidarr_source_script_path.is_file() else "disabled"
                     )
                     append_lidarr_log("Integration removal encountered an unexpected exception.")
                     append_lidarr_log(event[1])
