@@ -2,23 +2,26 @@
 setlocal
 set "APIT_DATA_DIR=%~dp0RuntimeData"
 set "PYTHONDONTWRITEBYTECODE=1"
-
-rem Prefer a log beside the managed script, then fall back to shared ProgramData.
-set "NOVA_TAG_LOG=%~dp0Lidarr-Custom-Script.log"
->>"%NOVA_TAG_LOG%" echo([%date% %time%] Nova Tag Lidarr script started. 2>nul
-if errorlevel 1 goto use_shared_log
-goto log_ready
-
-:use_shared_log
-set "NOVA_TAG_LOG=%ProgramData%\Nova Tag\Logs\Lidarr-Custom-Script.log"
-if not exist "%ProgramData%\Nova Tag\Logs" mkdir "%ProgramData%\Nova Tag\Logs" 2>nul
->>"%NOVA_TAG_LOG%" echo([%date% %time%] Nova Tag Lidarr script started using shared log fallback. 2>nul
-if errorlevel 1 (
-    echo Nova Tag could not create a diagnostic log beside the script or in "%ProgramData%\Nova Tag\Logs". 1>&2
+set "NOVA_TAG_LOG_DIR=%ProgramData%\Nova Tag\logs"
+if not exist "%NOVA_TAG_LOG_DIR%" mkdir "%NOVA_TAG_LOG_DIR%" 2>nul
+if not exist "%NOVA_TAG_LOG_DIR%" (
+    echo Nova Tag could not create its backup logs folder: "%NOVA_TAG_LOG_DIR%" 1>&2
     exit /b 1
 )
 
-:log_ready
+rem Use a sortable local timestamp as the first part of every backup filename.
+for /f %%I in ('powershell.exe -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "NOVA_TAG_STAMP=%%I"
+if not defined NOVA_TAG_STAMP (
+    echo Nova Tag could not generate a timestamp for its diagnostic backup. 1>&2
+    exit /b 1
+)
+set "NOVA_TAG_LOG=%NOVA_TAG_LOG_DIR%\%NOVA_TAG_STAMP%_Lidarr-Custom-Script.log"
+>>"%NOVA_TAG_LOG%" echo([%date% %time%] Nova Tag Lidarr script started.
+if errorlevel 1 (
+    echo Nova Tag could not write its diagnostic backup: "%NOVA_TAG_LOG%" 1>&2
+    exit /b 1
+)
+
 cd /d "%~dp0"
 if errorlevel 1 (
     >>"%NOVA_TAG_LOG%" echo([%date% %time%] ERROR: Could not change to installation folder "%~dp0".
