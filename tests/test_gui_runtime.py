@@ -1,7 +1,36 @@
 import sys
 
-from apit.gui_runtime import configure_tcl_tk_environment
+from apit.gui_runtime import (
+    configure_portable_data_directory,
+    configure_tcl_tk_environment,
+)
 
+
+def test_frozen_app_uses_runtime_data_beside_executable(tmp_path):
+    environment = {}
+    executable = tmp_path / "NovaTag.exe"
+    result = configure_portable_data_directory(
+        executable=executable, environ=environment, frozen=True
+    )
+    expected = tmp_path / "RuntimeData"
+    assert result == expected
+    assert environment["APIT_DATA_DIR"] == str(expected)
+
+
+def test_portable_data_directory_preserves_explicit_override(tmp_path):
+    custom = tmp_path / "custom-data"
+    environment = {"APIT_DATA_DIR": str(custom)}
+    result = configure_portable_data_directory(
+        executable=tmp_path / "NovaTag.exe", environ=environment, frozen=True
+    )
+    assert result == custom
+    assert environment["APIT_DATA_DIR"] == str(custom)
+
+
+def test_source_mode_does_not_change_data_directory():
+    environment = {}
+    assert configure_portable_data_directory(environ=environment, frozen=False) is None
+    assert environment == {}
 
 def test_discovers_matching_tcl_and_tk_directories(tmp_path):
     tcl = tmp_path / "tcl" / "tcl8.6"
