@@ -3,12 +3,12 @@
 **Project:** Nova Tag  
 **Status:** Near completion — tagging and artwork workflows are complete; Lidarr integration is the final major development milestone  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **86%**  
-**Estimated remaining engineering effort:** **8–14 hours**, plus user-led Windows/Lidarr acceptance
+**Estimated overall implementation progress:** **87%**  
+**Estimated remaining engineering effort:** **7–12 hours**, plus user-led Windows/Lidarr acceptance
 
 ## Overall progress
 
-`[█████████████████▎░░]` 86%
+`[█████████████████▌░░]` 87%
 
 The percentage reflects the complete requested product, not just code written. Tagging, static artwork and animated WebP conversion are treated as completed because the user has confirmed they work successfully. Remaining work is concentrated on Lidarr integration, final portable acceptance and release preparation.
 
@@ -21,7 +21,7 @@ The percentage reflects the complete requested product, not just code written. T
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
 | Lidarr integration engine | 75% | Event adapter, event parsing, file-settling gate, shared processing path and headless invocation are implemented. Actual Lidarr-triggered album processing under the configured service identity remains unvalidated. |
-| GUI-based Lidarr setup and management | 72% | Initial discovery and authenticated API connection are verified on the user's Lidarr 3.1.6.5079 instance. The managed script path is now discoverable in both source and portable modes. API-supported Custom Script registration and service-context testing are the next implementation steps. |
+| GUI-based Lidarr setup and management | 78% | Discovery and authenticated API connection are verified on Lidarr 3.1.6.5079. GUI now offers API-managed, duplicate-safe Custom Script registration for Release Import and Upgrade, followed by Lidarr's own script-test endpoint. The Windows service-context test is not yet run. |
 | Portable Windows packaging | 90% | One-folder portable build passed a real 20-track album test. The single-EXE bootstrap, extraction safeguards, Windows build workflow and CI smoke test have passed. Final consolidated build and clean-folder acceptance are deferred until Lidarr is stable. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
 
@@ -69,7 +69,7 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 ### Still to validate or complete
 - Verify the newly prominent Lidarr Home and Test connection controls, then run the authenticated API test and capture its result.
 - Complete the Lidarr setup experience, including a safe manual connection fallback and persistent connection settings.
-- Determine whether custom-script registration/settings can be configured reliably through the Lidarr API; otherwise provide a clear guided handoff in the GUI.
+- Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
 - Verify the actual Lidarr process/service identity and its permissions to read imported albums, execute the integration entry point and access Nova Tag runtime/data folders.
 - Run a real test album through Lidarr using a disposable/staged copy. Verify event payload handling, file settling, processing, logging, repeat-event behavior and safe failure/review outcomes.
 - Do not move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically.
@@ -101,13 +101,13 @@ The portable build remains a final deliverable. Once Lidarr works reliably from 
 |---|---:|
 | Pull latest source and verify launcher + both GUI logs | 0.5–1 hour |
 | Finish Lidarr setup flow and safely persist connection details | 1–2 hours |
-| Complete custom-script registration or guided setup and validation | 1–2 hours |
+| Validate API-managed custom-script registration and service-context test | 0.5–1.5 hours |
 | Verify service identity, executable/runtime access and folder permissions | 1–2 hours |
 | Real Lidarr staging test: event payload, file settling, processing, repeat events, logging and safe outcomes | 2–3 hours |
 | Resolve any issues found during the real Lidarr test and update guidance | 1–2 hours |
 | One consolidated portable build, clean-folder launch and final Windows acceptance | 1–2 hours |
 | Final release notes, checksum and controlled beta preparation | 0.5–1 hour |
-| **Total** | **8–14 hours** |
+| **Total** | **7–12 hours** |
 
 These are engineering estimates, not elapsed calendar time. User-led testing and any delays caused by Windows service permissions are additional elapsed time; substantial defects may change the estimate.
 
@@ -116,7 +116,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
-4. Implement safe Custom Script registration through Lidarr's notification API, then use Lidarr's own script-test event to validate the batch launcher, service identity and RuntimeData write access.
+4. Pull the API-managed setup update and use Install and test integration. This creates or updates only Nova Tag's managed Custom Script entry, enables Release Import and Upgrade, and asks Lidarr to execute a safe Test event (no album processing).
 5. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 6. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
 7. Fix any concrete integration issues, then perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
@@ -126,7 +126,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 - Previous Python unit/integration matrix and Windows portable build/startup smoke test passed on the feature implementation.
 - Real Windows album processing passed for a copied 20-track album.
 - Animated WebP Windows playback and output validation passed; user confirms the feature now works fully.
-- The latest timestamped GUI-log formatter tests have been added to source but have not yet been run in the user's local environment.
+- Focused unit tests have been added for managed Custom Script creation, update-without-duplicates and Lidarr's test endpoint. They have not yet been run in the user's local Windows environment.
 - No new CI run is required for this status update or branch promotion. Prefer focused local validation and avoid unnecessary GitHub Actions runs or artifact downloads.
 
 ## Product and safety requirements
