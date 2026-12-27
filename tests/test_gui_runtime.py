@@ -32,6 +32,7 @@ def test_source_mode_does_not_change_data_directory():
     assert configure_portable_data_directory(environ=environment, frozen=False) is None
     assert environment == {}
 
+
 def test_discovers_matching_tcl_and_tk_directories(tmp_path):
     tcl = tmp_path / "tcl" / "tcl8.6"
     tk = tmp_path / "tcl" / "tk8.6"
@@ -70,6 +71,7 @@ def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
         "TK_LIBRARY": str(tk),
     }
 
+
 def test_discovers_pyinstaller_separate_tcl_tk_data_roots(monkeypatch, tmp_path):
     extraction_root = tmp_path / "_MEI12345"
     tcl = extraction_root / "_tcl_data" / "tcl8.6"
@@ -88,6 +90,7 @@ def test_discovers_pyinstaller_separate_tcl_tk_data_roots(monkeypatch, tmp_path)
         "TCL_LIBRARY": str(tcl),
         "TK_LIBRARY": str(tk),
     }
+
 
 def test_keeps_valid_explicit_tcl_tk_paths(tmp_path):
     tcl = tmp_path / "custom-tcl"
