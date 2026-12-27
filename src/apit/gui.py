@@ -7,14 +7,13 @@ import os
 import queue
 import sys
 import threading
-import time
+
 import traceback
 from apit.gui_logging import (
     cleanup_expired_logs,
     default_logs_directory,
     format_log_entry,
-    prepare_logs_directory_for_service,
-    read_logs_created_since,
+
 )
 from pathlib import Path
 
@@ -147,7 +146,7 @@ def choose_edition_dialog(root, tk, ttk, candidates, format_candidate):
     return result["choice"]
 
 
-def main() -> None:
+def main(*, wake_on_start: bool = False) -> None:
     """Open the GUI and run the same album-finalization engine as Lidarr."""
     from apit.gui_runtime import (
         configure_portable_data_directory,
@@ -157,7 +156,7 @@ def main() -> None:
     configure_portable_data_directory()
     configure_tcl_tk_environment()
     try:
-        logs_directory = prepare_logs_directory_for_service(default_logs_directory())
+        logs_directory = default_logs_directory()
         expired_log_count = cleanup_expired_logs(logs_directory)
         log_cleanup_error = None
     except OSError as error:
@@ -178,9 +177,20 @@ def main() -> None:
         discover_lidarr,
         check_lidarr_connection,
         ensure_lidarr_custom_script,
-        test_lidarr_custom_script,\n        get_lidarr_script_diagnostics,\n        disable_lidarr_custom_script,
+        test_lidarr_custom_script,
+        get_lidarr_script_diagnostics,
+        disable_lidarr_custom_script,
         remove_lidarr_custom_script,
     )
+    from apit.lidarr_monitor import LidarrHistoryMonitor
+    from apit.lidarr_scheduler import install_lidarr_wake_task, remove_lidarr_wake_task
+    from apit.single_instance import WindowsSingleInstance
+    from apit.lidarr_integration import process_imported_album
+
+    single_instance = WindowsSingleInstance.acquire()
+    if single_instance is None:
+        return
+    single_instance_stop = threading.Event()
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
@@ -221,6 +231,10 @@ def main() -> None:
     folder_value = tk.StringVar()
     status_value = tk.StringVar(value="Choose a folder containing one album.")
     events: queue.Queue[tuple] = queue.Queue()
+    single_instance.start_listener(
+        lambda: events.put(("lidarr_wake_requested",)),
+        single_instance_stop,
+    )
     gui_log_handler = _QueueLogHandler(events)
     gui_log_handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
     root_logger = logging.getLogger()
@@ -533,7 +547,7 @@ def main() -> None:
             append_lidarr_log(f"Clipboard copy failed: {error}")
 
     append_lidarr_log("Lidarr integration diagnostics opened. API keys and other secrets are never written to this log.")
-    append_lidarr_log("Diagnostic details are displayed here; backup files are kept in Nova Tag\\logs only when the Lidarr service script runs.")
+    append_lidarr_log("Lidarr Custom Script stdout and stderr are retrieved from Lidarr's Debug and Error logs; Nova Tag does not create separate integration log files.")
     if expired_log_count:
         append_lidarr_log(f"Removed {expired_log_count} diagnostic backup log(s) older than 30 days.")
     if log_cleanup_error:
@@ -590,11 +604,167 @@ def main() -> None:
     ).pack(anchor="w", pady=(0, 8))
     ttk.Label(
         lidarr_frame,
-        text="Install and test registers Nova Tag for Lidarr Release Import and Upgrade events, then asks Lidarr to run a safe script test. No album is processed during setup.",
+        text="Install and test registers Nova Tag for Lidarr Release Import and Upgrade events, then asks Lidarr to trigger the wake task. The Test event itself contains no album; any genuine pending imports are handled by normal API monitoring.",
         wraplength=650,
     ).pack(anchor="w", pady=(22, 0))
 
     active_lidarr = {"connection": None, "connected": False, "notification_id": None}
+    lidarr_monitor_runtime = {"monitor": None, "stop": None, "wake": None}
+    lidarr_pending_queue: queue.Queue = queue.Queue()
+    lidarr_pending_imports: dict[str, object] = {}
+    lidarr_active_folders: set[str] = set()
+    lidarr_import_worker = {"active": False}
+
+    def start_lidarr_monitor(connection) -> None:
+        current = lidarr_monitor_runtime.get("monitor")
+        if current is not None and current.connection == connection:
+            return
+        old_stop = lidarr_monitor_runtime.get("stop")
+        if old_stop is not None:
+            old_stop.set()
+        monitor = LidarrHistoryMonitor(connection)
+        stop_event = threading.Event()
+        wake_event = threading.Event()
+        lidarr_monitor_runtime.update(
+            {"monitor": monitor, "stop": stop_event, "wake": wake_event}
+        )
+        append_lidarr_log(
+            "Direct Lidarr API monitoring is active. Nova Tag checks successful import history and Lidarr Custom Script Debug/Error logs every 30 seconds."
+        )
+
+        def monitor_worker() -> None:
+            last_error = None
+            last_log_error = None
+            known_log_lines: set[str] = set()
+            first_log_poll = True
+            while not stop_event.is_set():
+                try:
+                    result = monitor.poll()
+                except Exception as error:
+                    message = f"{type(error).__name__}: {error}"
+                    if message != last_error:
+                        events.put(("lidarr_monitor_error", message))
+                    last_error = message
+                else:
+                    if last_error is not None:
+                        events.put(("lidarr_monitor_recovered",))
+                    last_error = None
+                    if result.imports:
+                        events.put(("lidarr_imports", result.imports))
+                try:
+                    diagnostics = get_lidarr_script_diagnostics(connection)
+                except Exception as error:
+                    message = f"{type(error).__name__}: {error}"
+                    if message != last_log_error:
+                        events.put(("lidarr_log_monitor_error", message))
+                    last_log_error = message
+                else:
+                    if last_log_error is not None:
+                        events.put(("lidarr_log_monitor_recovered",))
+                    last_log_error = None
+                    if "no Custom Script process details" not in diagnostics:
+                        lines = [line for line in diagnostics.splitlines() if line.strip()]
+                        if first_log_poll:
+                            known_log_lines.update(lines)
+                            first_log_poll = False
+                        else:
+                            for line in lines:
+                                if line not in known_log_lines:
+                                    known_log_lines.add(line)
+                                    events.put(("lidarr_remote_log", line))
+                    else:
+                        first_log_poll = False
+                wake_event.wait(30)
+                wake_event.clear()
+
+        threading.Thread(
+            target=monitor_worker,
+            name="NovaTagLidarrHistoryMonitor",
+            daemon=True,
+        ).start()
+
+    def start_lidarr_import_worker() -> None:
+        if lidarr_import_worker["active"] or lidarr_pending_queue.empty():
+            return
+        lidarr_import_worker["active"] = True
+
+        def worker() -> None:
+            while True:
+                try:
+                    folder_key = lidarr_pending_queue.get_nowait()
+                except queue.Empty:
+                    events.put(("lidarr_import_worker_idle",))
+                    return
+                imported_album = lidarr_pending_imports.pop(folder_key, None)
+                if imported_album is None:
+                    continue
+                lidarr_active_folders.add(folder_key)
+                try:
+                    result = process_imported_album(
+                        imported_album.track_paths,
+                        interactive=True,
+                        select_candidate_fn=select_edition,
+                        output_fn=lambda line: events.put(("lidarr_import_log", line)),
+                        progress_fn=lambda line: events.put(("lidarr_import_progress", line)),
+                    )
+                    if result is CommandResult.SUCCESS:
+                        monitor = lidarr_monitor_runtime.get("monitor")
+                        if monitor is not None:
+                            monitor.acknowledge_import(imported_album)
+                except Exception:
+                    error_text = traceback.format_exc()
+                    if "TimeoutError" in error_text:
+                        monitor = lidarr_monitor_runtime.get("monitor")
+                        if monitor is not None:
+                            try:
+                                monitor.retry_import(imported_album)
+                            except Exception as retry_error:
+                                events.put(("lidarr_import_log", f"Could not schedule a readiness retry: {retry_error}"))
+                    events.put((
+                        "lidarr_import_finished",
+                        imported_album,
+                        None,
+                        error_text,
+                    ))
+                else:
+                    events.put(("lidarr_import_finished", imported_album, result, None))
+                finally:
+                    lidarr_active_folders.discard(folder_key)
+
+        threading.Thread(
+            target=worker,
+            name="NovaTagLidarrAlbumProcessor",
+            daemon=True,
+        ).start()
+
+    def queue_lidarr_imports(imports) -> None:
+        for imported_album in imports:
+            if not imported_album.track_paths:
+                continue
+            folder_key = str(imported_album.track_paths[0].parent.resolve()).casefold()
+            existing = lidarr_pending_imports.get(folder_key)
+            if existing is None:
+                lidarr_pending_imports[folder_key] = imported_album
+                lidarr_pending_queue.put(folder_key)
+            else:
+                merged_paths = tuple(sorted(
+                    set(existing.track_paths) | set(imported_album.track_paths),
+                    key=lambda path: str(path).casefold(),
+                ))
+                merged_ids = tuple(sorted(
+                    set(existing.event_ids) | set(imported_album.event_ids)
+                ))
+                latest_date = max(
+                    existing.latest_event_date,
+                    imported_album.latest_event_date,
+                )
+                lidarr_pending_imports[folder_key] = type(imported_album)(
+                    imported_album.album_id,
+                    merged_paths,
+                    merged_ids,
+                    latest_date,
+                )
+        start_lidarr_import_worker()
 
     def show_view(view) -> None:
         for page in (home_frame, frame, lidarr_view):
@@ -680,6 +850,13 @@ def main() -> None:
             try:
                 result = remove_lidarr_custom_script(connection)
                 events.put(("lidarr_removal_result", result))
+                if result.success:
+                    try:
+                        message = remove_lidarr_wake_task()
+                    except Exception as task_error:
+                        events.put(("lidarr_wake_task_remove_error", str(task_error)))
+                    else:
+                        events.put(("lidarr_wake_task_removed", message))
             except Exception:
                 events.put(("lidarr_removal_error", traceback.format_exc()))
 
@@ -699,10 +876,10 @@ def main() -> None:
         append_lidarr_log("Starting managed Custom Script registration.")
         append_lidarr_log(f"Managed script: {lidarr_script_path}")
 
-        script_log_started_at = time.time()
-
         def worker() -> None:
             try:
+                wake_task_message = install_lidarr_wake_task()
+                events.put(("lidarr_wake_task", wake_task_message))
                 setup = ensure_lidarr_custom_script(connection, lidarr_script_path)
                 if not setup.success or setup.notification_id is None:
                     events.put(("lidarr_setup_result", setup, None))
@@ -729,24 +906,6 @@ def main() -> None:
                         events.put(("lidarr_api_diagnostics", diagnostics))
             except Exception:
                 events.put(("lidarr_setup_error", traceback.format_exc()))
-            finally:
-                try:
-                    script_logs = read_logs_created_since(
-                        default_logs_directory(), script_log_started_at
-                    )
-                except OSError as error:
-                    events.put(("lidarr_script_output_error", str(error)))
-                else:
-                    if script_logs:
-                        for log_path, script_output in script_logs:
-                            events.put(("lidarr_script_output", str(log_path), script_output))
-                    else:
-                        events.put((
-                            "lidarr_script_output_missing",
-                            "Lidarr did not create a diagnostic backup in the Nova Tag logs folder. "
-                            "The API response above is the available failure detail.",
-                        ))
-
         threading.Thread(target=worker, daemon=True).start()
 
     lidarr_test_button.configure(command=start_lidarr_test)
@@ -785,6 +944,7 @@ def main() -> None:
                         state="normal" if result.success else "disabled"
                     )
                     if result.success:
+                        start_lidarr_monitor(active_lidarr["connection"])
                         details = f"Lidarr version {result.version}"
                         append_lidarr_log(f"Detected Lidarr version: {result.version}")
                         if result.instance_name:
@@ -798,6 +958,8 @@ def main() -> None:
                     lidarr_test_button.configure(state="normal")
                     lidarr_status.set("The connection test encountered an unexpected error. See the log.")
                     append_lidarr_log("Connection test failed with an unexpected exception.")
+                    append_lidarr_log(event[1])
+                elif event[0] == "lidarr_wake_task":
                     append_lidarr_log(event[1])
                 elif event[0] == "lidarr_setup_registered":
                     setup = event[1]
@@ -821,32 +983,68 @@ def main() -> None:
                     append_lidarr_log(message)
                     if success:
                         append_lidarr_log(
-                            f"Managed Lidarr notification ID: {notification_id}. No album was processed."
+                            f"Managed Lidarr notification ID: {notification_id}. The Test event contained no album; genuine pending imports remain eligible for normal monitoring."
+                        )
+                        append_lidarr_log(
+                            "Lidarr successfully triggered the user-session task under its service identity."
                         )
                 elif event[0] == "lidarr_setup_error":
                     lidarr_setup_button.configure(state="normal")
                     lidarr_status.set("Integration setup failed. See the diagnostic log.")
                     append_lidarr_log("Integration setup encountered an unexpected exception.")
                     append_lidarr_log(event[1])
-                elif event[0] == "lidarr_script_output":
-                    log_path, script_output = event[1:]
-                    lidarr_log.configure(state="normal")
-                    lidarr_log.insert("end", f"\n--- Output captured from {log_path} ---\n")
-                    lidarr_log.insert("end", script_output)
-                    if not script_output.endswith("\n"):
-                        lidarr_log.insert("end", "\n")
-                    lidarr_log.see("end")
-                    lidarr_log.configure(state="disabled")
-                    append_lidarr_log("Custom Script stdout/stderr and exit diagnostics are now included above.")
                 elif event[0] == "lidarr_api_diagnostics":
                     append_lidarr_log("Lidarr's own Custom Script diagnostics:")
                     append_lidarr_log(event[1])
-                elif event[0] == "lidarr_script_output_missing":
+                elif event[0] == "lidarr_monitor_error":
+                    append_lidarr_log(f"Direct Lidarr API monitoring error: {event[1]}")
+                elif event[0] == "lidarr_monitor_recovered":
+                    append_lidarr_log("Direct Lidarr API monitoring connection recovered.")
+                elif event[0] == "lidarr_log_monitor_error":
+                    append_lidarr_log(f"Could not read Lidarr Custom Script Debug/Error logs: {event[1]}")
+                elif event[0] == "lidarr_log_monitor_recovered":
+                    append_lidarr_log("Lidarr Custom Script Debug/Error log monitoring recovered.")
+                elif event[0] == "lidarr_remote_log":
+                    append_lidarr_log(f"Lidarr: {event[1]}")
+                elif event[0] == "lidarr_imports":
+                    queue_lidarr_imports(event[1])
+                elif event[0] == "lidarr_import_log":
                     append_lidarr_log(event[1])
-                elif event[0] == "lidarr_script_output_error":
-                    append_lidarr_log(
-                        f"Could not import the batch-script log into the GUI: {event[1]}"
-                    )
+                elif event[0] == "lidarr_import_progress":
+                    append_lidarr_log(event[1])
+                elif event[0] == "lidarr_import_finished":
+                    imported_album, result, error_text = event[1:]
+                    if error_text is not None:
+                        append_lidarr_log(
+                            f"Automatic processing failed for Lidarr album {imported_album.album_id}."
+                        )
+                        append_lidarr_log(error_text)
+                    elif result is CommandResult.SUCCESS:
+                        append_lidarr_log(
+                            f"Lidarr album {imported_album.album_id} was processed successfully."
+                        )
+                    elif result is CommandResult.NEEDS_REVIEW:
+                        append_lidarr_log(
+                            f"Lidarr album {imported_album.album_id} needs manual edition review."
+                        )
+                    else:
+                        append_lidarr_log(
+                            f"Lidarr album {imported_album.album_id} finished with result: {result}."
+                        )
+                elif event[0] == "lidarr_import_worker_idle":
+                    lidarr_import_worker["active"] = False
+                    start_lidarr_import_worker()
+                elif event[0] == "lidarr_wake_requested":
+                    append_lidarr_log("Received a Lidarr wake-up request.")
+                    wake_event = lidarr_monitor_runtime.get("wake")
+                    if wake_event is not None:
+                        wake_event.set()
+                    elif active_lidarr["connection"] is not None:
+                        start_lidarr_test()
+                elif event[0] == "lidarr_wake_task_removed":
+                    append_lidarr_log(event[1])
+                elif event[0] == "lidarr_wake_task_remove_error":
+                    append_lidarr_log(f"WARNING: {event[1]}")
                 elif event[0] == "lidarr_removal_result":
                     result = event[1]
                     lidarr_status.set(result.message)
@@ -901,17 +1099,25 @@ def main() -> None:
         root.after(100, poll)
 
     def close_window() -> None:
-        if running:
+        if running or lidarr_import_worker["active"]:
             messagebox.showwarning(
                 "Processing in progress",
                 "Please wait until album processing has finished before closing Nova Tag.",
             )
             return
+        monitor_stop = lidarr_monitor_runtime.get("stop")
+        if monitor_stop is not None:
+            monitor_stop.set()
+        single_instance_stop.set()
+        single_instance.close()
         root_logger.removeHandler(gui_log_handler)
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", close_window)
     root.after(100, poll)
+    root.after(350, start_lidarr_test)
+    if wake_on_start:
+        append_lidarr_log("Nova Tag was launched by the Lidarr wake-up task.")
     root.mainloop()
 
 
@@ -937,7 +1143,7 @@ if __name__ == "__main__":
     if "--lidarr-event" in sys.argv[1:]:
         raise SystemExit(_run_lidarr_event())
     try:
-        main()
+        main(wake_on_start="--lidarr-wake" in sys.argv[1:])
     except Exception:
         error_text = traceback.format_exc()
         try:

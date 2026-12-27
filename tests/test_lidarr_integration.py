@@ -259,3 +259,35 @@ def test_musicbrainz_gate_accepts_all_tracks_with_both_ids(monkeypatch, tmp_path
     )
 
     assert lidarr_integration._musicbrainz_tag_status(tracks) == (True, [])
+
+
+def test_process_imported_album_uses_the_shared_review_engine(monkeypatch, tmp_path):
+    track = tmp_path / "01 - One.m4a"
+    track.touch()
+    calls = []
+
+    monkeypatch.setattr(
+        lidarr_integration,
+        "_wait_for_musicbrainz_tags",
+        lambda paths, **kwargs: calls.append(("wait", paths, kwargs)),
+    )
+    monkeypatch.setattr(
+        lidarr_integration,
+        "review_album",
+        lambda folder, **kwargs: (
+            calls.append(("review", folder, kwargs)) or
+            (None, CommandResult.NEEDS_REVIEW)
+        ),
+    )
+
+    result = lidarr_integration.process_imported_album(
+        [track],
+        interactive=True,
+        select_candidate_fn=lambda candidates: 1,
+        output_fn=lambda message: None,
+    )
+
+    assert result is CommandResult.NEEDS_REVIEW
+    assert calls[0][0] == "wait"
+    assert calls[1][0] == "review"
+    assert calls[1][2]["interactive"] is True
