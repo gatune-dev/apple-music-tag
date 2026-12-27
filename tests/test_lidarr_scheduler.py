@@ -73,3 +73,43 @@ def test_remove_task_uses_only_nova_tag_task_name():
     assert "Nova Tag" in message
     assert "Unregister-ScheduledTask" in script
     assert "NovaTagProcessLidarrImport" in script
+
+
+def test_prepare_lidarr_custom_script_copies_to_space_free_path_and_grants_read_only_access(tmp_path):
+    source_dir = tmp_path / "Nova Tag"
+    source_dir.mkdir()
+    source = source_dir / "Lidarr Custom Script.bat"
+    source.write_text("@echo off\\r\\nexit /b 0\\r\\n", encoding="ascii")
+    target = tmp_path / "NovaTag" / "LidarrCustomScript.bat"
+    captured = {}
+
+    def runner(args, **kwargs):
+        captured["args"] = args
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    result = lidarr_scheduler.prepare_lidarr_custom_script(
+        source,
+        target,
+        runner=runner,
+        platform_name="nt",
+    )
+
+    assert result == target.resolve()
+    assert result.read_text(encoding="ascii") == source.read_text(encoding="ascii")
+    assert captured["args"][1] == str(target.parent.resolve())
+    assert "*S-1-5-19:(OI)(CI)(RX)" in captured["args"]
+    assert "/T" in captured["args"]
+
+
+def test_prepare_lidarr_custom_script_rejects_spaces_in_service_path(tmp_path):
+    source = tmp_path / "launcher.bat"
+    source.write_text("@echo off\\r\\nexit /b 0\\r\\n", encoding="ascii")
+    target = tmp_path / "Folder With Spaces" / "NovaTag" / "launcher.bat"
+
+    with pytest.raises(RuntimeError, match="does not quote script paths"):
+        lidarr_scheduler.prepare_lidarr_custom_script(
+            source,
+            target,
+            runner=lambda *_args, **_kwargs: None,
+            platform_name="nt",
+        )
