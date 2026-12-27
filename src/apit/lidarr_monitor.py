@@ -34,6 +34,7 @@ class LidarrAlbumImport:
     track_paths: tuple[Path, ...]
     event_ids: tuple[int, ...]
     latest_event_date: str
+    first_event_date: str = ""
 
 
 @dataclass(frozen=True)
@@ -269,13 +270,17 @@ class LidarrHistoryMonitor:
                 ignored += 1
                 continue
             group = grouped.setdefault(
-                album_id, {"ids": set(), "latest": event_date}
+                album_id, {"ids": set(), "latest": event_date, "first": event_date}
             )
             group["ids"].add(event_id)
             if (_parse_datetime(event_date) or datetime.min.replace(tzinfo=timezone.utc)) > (
                 _parse_datetime(group["latest"]) or datetime.min.replace(tzinfo=timezone.utc)
             ):
                 group["latest"] = event_date
+            if (_parse_datetime(event_date) or datetime.max.replace(tzinfo=timezone.utc)) < (
+                _parse_datetime(group["first"]) or datetime.max.replace(tzinfo=timezone.utc)
+            ):
+                group["first"] = event_date
 
         imports = []
         unresolved_album = False
@@ -295,6 +300,7 @@ class LidarrHistoryMonitor:
                     paths,
                     event_ids,
                     group["latest"],
+                    group["first"],
                 )
             )
 
