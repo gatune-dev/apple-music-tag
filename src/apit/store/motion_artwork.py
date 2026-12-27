@@ -305,9 +305,7 @@ def _webp_animation_info(path: Path) -> dict[str, Any]:
         elif chunk_type == b"ANMF":
             if chunk_size < 24:
                 raise RuntimeError("Animated WebP has an invalid ANMF frame chunk.")
-            frame_x = 2 * int.from_bytes(
-                data[chunk_start : chunk_start + 3], "little"
-            )
+            frame_x = 2 * int.from_bytes(data[chunk_start : chunk_start + 3], "little")
             frame_y = 2 * int.from_bytes(
                 data[chunk_start + 3 : chunk_start + 6], "little"
             )
@@ -317,12 +315,8 @@ def _webp_animation_info(path: Path) -> dict[str, Any]:
             frame_height = 1 + int.from_bytes(
                 data[chunk_start + 9 : chunk_start + 12], "little"
             )
-            if (
-                canvas is not None
-                and (
-                    frame_x + frame_width > canvas[0]
-                    or frame_y + frame_height > canvas[1]
-                )
+            if canvas is not None and (
+                frame_x + frame_width > canvas[0] or frame_y + frame_height > canvas[1]
             ):
                 raise RuntimeError("Animated WebP frame exceeds its canvas dimensions.")
             duration_ms = int.from_bytes(
