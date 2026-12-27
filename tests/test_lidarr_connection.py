@@ -71,7 +71,7 @@ def test_lidarr_connection_test_reports_bad_api_key():
     def opener(_request, timeout):
         raise HTTPError("http://127.0.0.1", 401, "Unauthorized", {}, BytesIO())
 
-    result = test_lidarr_connection(connection, opener=opener)
+    result = check_lidarr_connection(connection, opener=opener)
 
     assert result.success is False
     assert "API key" in result.message
