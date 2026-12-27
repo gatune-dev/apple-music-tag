@@ -18,8 +18,6 @@ def _run(command: list[str]) -> None:
         command,
         cwd=ROOT,
         check=True,
-        capture_output=True,
-        text=True,
         timeout=600,
     )
 
