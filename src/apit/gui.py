@@ -170,8 +170,8 @@ def main() -> None:
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
-    root.geometry("820x600")
-    root.minsize(640, 420)
+    root.geometry("860x700")
+    root.minsize(720, 600)
     root.configure(background="#202124")
     style = ttk.Style(root)
     if "clam" in style.theme_names():
@@ -391,7 +391,7 @@ def main() -> None:
         wraplength=560,
     ).pack(anchor="w", pady=(18, 0))
 
-    lidarr_frame = ttk.Frame(root, padding=24)
+    lidarr_frame = ttk.Frame(root, padding=18)
     lidarr_navigation = ttk.Frame(lidarr_frame)
     lidarr_navigation.pack(fill="x", pady=(0, 10))
     ttk.Button(
@@ -488,7 +488,7 @@ def main() -> None:
     lidarr_log_actions.pack(fill="x", pady=(0, 8))
     ttk.Button(
         lidarr_log_actions, text="Copy log", command=copy_lidarr_log
-    ).pack(side="left")
+    ).pack(side="left", ipadx=12, ipady=5)
 
     ttk.Label(lidarr_frame, text="Integration script").pack(anchor="w")
     lidarr_script_text = tk.StringVar(
@@ -637,14 +637,20 @@ def main() -> None:
         append_lidarr_log(f"Managed script: {lidarr_script_path}")
 
         script_log_path = lidarr_script_path.with_name("Lidarr-Custom-Script.log")
-        try:
-            script_log_offset = script_log_path.stat().st_size if script_log_path.is_file() else 0
-        except OSError as error:
-            script_log_offset = None
-            append_lidarr_log(
-                f"Could not determine the current batch-log position; "
-                f"new script output may not be imported: {error}"
-            )
+        shared_log_path = (
+            Path(os.environ.get("ProgramData", "C:\\ProgramData"))
+            / "Nova Tag" / "Logs" / "Lidarr-Custom-Script.log"
+        )
+        script_log_offsets = {}
+        for candidate in (script_log_path, shared_log_path):
+            try:
+                script_log_offsets[candidate] = (
+                    candidate.stat().st_size if candidate.is_file() else 0
+                )
+            except OSError as error:
+                append_lidarr_log(
+                    f"Could not inspect possible Custom Script log {candidate}: {error}"
+                )
 
         def worker() -> None:
             try:
@@ -660,20 +666,22 @@ def main() -> None:
             except Exception:
                 events.put(("lidarr_setup_error", traceback.format_exc()))
             finally:
-                if script_log_offset is not None:
+                imported_output = False
+                for candidate, offset in script_log_offsets.items():
                     try:
-                        script_output = read_appended_log(
-                            script_log_path, script_log_offset
-                        )
+                        script_output = read_appended_log(candidate, offset)
                     except OSError as error:
-                        events.put(("lidarr_script_output_error", str(error)))
-                    else:
-                        if script_output.strip():
-                            events.put(("lidarr_script_output", script_output))
-                        else:
-                            events.put(
-                                ("lidarr_script_output_empty", str(script_log_path))
-                            )
+                        events.put(("lidarr_script_output_error", f"{candidate}: {error}"))
+                        continue
+                    if script_output.strip():
+                        events.put(("lidarr_script_output", str(candidate), script_output))
+                        imported_output = True
+                if not imported_output:
+                    events.put((
+                        "lidarr_script_output_missing",
+                        "No new Custom Script log was created. Checked: "
+                        + "; ".join(str(path) for path in script_log_offsets),
+                    ))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -757,21 +765,17 @@ def main() -> None:
                     append_lidarr_log("Integration setup encountered an unexpected exception.")
                     append_lidarr_log(event[1])
                 elif event[0] == "lidarr_script_output":
+                    log_path, script_output = event[1:]
                     lidarr_log.configure(state="normal")
-                    lidarr_log.insert(
-                        "end",
-                        "\n--- Output captured from Lidarr-Custom-Script.log ---\n",
-                    )
-                    lidarr_log.insert("end", event[1])
-                    if not event[1].endswith("\n"):
+                    lidarr_log.insert("end", f"\n--- Output captured from {log_path} ---\n")
+                    lidarr_log.insert("end", script_output)
+                    if not script_output.endswith("\n"):
                         lidarr_log.insert("end", "\n")
                     lidarr_log.see("end")
                     lidarr_log.configure(state="disabled")
                     append_lidarr_log("Custom Script stdout/stderr and exit diagnostics are now included above.")
-                elif event[0] == "lidarr_script_output_empty":
-                    append_lidarr_log(
-                        f"No new batch-script output was found in {event[1]}."
-                    )
+                elif event[0] == "lidarr_script_output_missing":
+                    append_lidarr_log(event[1])
                 elif event[0] == "lidarr_script_output_error":
                     append_lidarr_log(
                         f"Could not import the batch-script log into the GUI: {event[1]}"

@@ -66,12 +66,13 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - User-confirmed Remove integration action. It finds and deletes only the exact `Nova Tag (managed)` Custom Script entry; other Lidarr notifications and music files are untouched.
 - MusicBrainz readiness gate: checks every imported audio file for MusicBrainz Album/Release ID and Track ID tags. Once all tracks are tagged, snapshots every regular album file recursively and requires 3 uninterrupted seconds without additions, removals or modifications; any change restarts the quiet period. Missing tags or a timeout safely prevent processing.
 - Separate Lidarr diagnostic log with timestamps and Copy log action.
-- The batch launcher appends its complete Python stdout/stderr and exit code to `Lidarr-Custom-Script.log` beside the script. After each GUI-managed Lidarr setup test, Nova Tag imports only the newly appended output into the visible Lidarr log, including failed Test-event output; Copy log includes it. The sidecar remains as a backup. The Test event reports the runtime path and records the exception type plus traceback, without exposing API keys or other secrets.
+- The batch launcher captures Python stdout/stderr and exit code in `Lidarr-Custom-Script.log`. It first attempts a log beside the script and falls back to `%ProgramData%/Nova Tag/Logs` when the installation folder is not writable. The GUI imports new output from either location; Copy log includes it. The Test event reports the runtime path and records exception type plus traceback, without exposing API keys or other secrets.
+- The Lidarr integration screen has a larger minimum layout and extra padding on its Copy log button to prevent it being vertically compressed.
 - Manual album window diagnostic log with timestamps and Copy log action.
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
-- Pull and launch the updated source, then review the captured Custom Script stdout/stderr directly in the GUI Lidarr log (the sidecar file remains available as a backup); validate API-managed registration, safe removal and script execution on the user's actual installation.
+- Pull and launch the updated source, then retry the safe Custom Script test once. The batch launcher now has a shared ProgramData log fallback if the installation folder is not writable; inspect the resulting GUI output to identify the precise failure before changing permissions.
 - Confirm MusicBrainz ID detection on every track and the 3-second post-tag quiet period on a disposable copy, including changes to a track and a non-audio album file.
 - Confirm whether the service identity can read the staging folders and share the required Nova Tag processing state safely.
 - Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
@@ -132,7 +133,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 - Previous Python unit/integration matrix and Windows portable build/startup smoke test passed on the feature implementation.
 - Real Windows album processing passed for a copied 20-track album.
 - Animated WebP Windows playback and output validation passed; user confirms the feature now works fully.
-- The user previously ran the focused Lidarr integration suite successfully (12 passed). Regression coverage now includes runtime permission traceback reporting and GUI-log helper tests for reading only newly appended script output; these additions have not yet been run locally.
+- The user previously ran the focused Lidarr integration suite successfully (12 passed). Regression coverage includes runtime permission traceback reporting and GUI-log helper tests for reading only newly appended script output; the current layout and ProgramData fallback changes still require local verification.
 - No new CI run is required for this status update or branch promotion. Prefer focused local validation and avoid unnecessary GitHub Actions runs or artifact downloads.
 
 ## Product and safety requirements
