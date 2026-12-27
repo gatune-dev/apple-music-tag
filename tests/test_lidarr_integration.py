@@ -83,8 +83,10 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
     assert result == 3
     assert calls[0][0] == "wait"
     assert calls[0][1] == [track]
-    assert calls[0][2]["start_delay"] == 60.0
-    assert calls[0][2]["stable_seconds"] == 30.0
+    assert calls[0][2]["start_delay"] == 0.0
+    assert calls[0][2]["stable_seconds"] == 15.0
+    assert calls[0][2]["poll_interval"] == 1.0
+    assert calls[0][2]["album_folder"] == tmp_path
     assert calls[1][0] == "review"
     assert calls[1][1] == tmp_path
     assert calls[1][2]["interactive"] is False
@@ -114,16 +116,24 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
     assert result == 3
 
 
-def test_stability_timer_restarts_when_a_track_changes(monkeypatch, tmp_path):
+def test_stability_timer_restarts_when_any_album_file_changes(monkeypatch, tmp_path):
     track = tmp_path / "01 - One.m4a"
+    artwork = tmp_path / "cover.jpg"
     track.touch()
+    artwork.touch()
     clock = [0.0]
-    snapshots = iter([(1,), (1,), (2,), (2,), (2,)])
-
+    snapshots = iter([
+        (("track", 1), ("cover", 1)),
+        (("track", 1), ("cover", 2)),
+        (("track", 1), ("cover", 2)),
+        (("track", 1), ("cover", 2)),
+        (("track", 1), ("cover", 2)),
+        (("track", 1), ("cover", 2)),
+    ])
     monkeypatch.setattr(
         lidarr_integration,
-        "_track_snapshot",
-        lambda paths: next(snapshots),
+        "_album_file_snapshot",
+        lambda folder: next(snapshots),
     )
 
     def fake_sleep(seconds):
@@ -131,16 +141,38 @@ def test_stability_timer_restarts_when_a_track_changes(monkeypatch, tmp_path):
 
     lidarr_integration._wait_for_tracks_to_settle(
         [track],
+        album_folder=tmp_path,
         start_delay=0,
-        stable_seconds=10,
-        poll_interval=5,
-        timeout=60,
+        stable_seconds=3,
+        poll_interval=1,
+        timeout=30,
         monotonic=lambda: clock[0],
         sleep=fake_sleep,
         output_fn=lambda message: None,
     )
 
-    assert clock[0] == 20
+    # The artwork modification at t=1 resets the timer; processing is not
+    # allowed until three complete seconds after that change.
+    assert clock[0] == 4
+
+
+def test_album_snapshot_includes_every_file_and_nested_folder(tmp_path):
+    track = tmp_path / "01 - One.m4a"
+    artwork = tmp_path / "cover.jpg"
+    disc_folder = tmp_path / "Disc 2"
+    disc_folder.mkdir()
+    second_track = disc_folder / "01 - Two.m4a"
+    for path in (track, artwork, second_track):
+        path.write_bytes(b"album-data")
+
+    snapshot = lidarr_integration._album_file_snapshot(tmp_path)
+
+    assert len(snapshot) == 3
+    assert {Path(item[0]).name for item in snapshot} == {
+        "01 - One.m4a",
+        "cover.jpg",
+        "01 - Two.m4a",
+    }
 
 
 def test_runtime_access_creates_and_removes_write_probe(monkeypatch, tmp_path):
