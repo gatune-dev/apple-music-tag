@@ -41,7 +41,7 @@ jobs:
         run: uv pip install --python .venv\Scripts\python.exe -r tools/requirements-build.txt
 
       - name: Build portable application and bundle FFmpeg
-        run: uv run --no-sync python tools/build_windows_portable.py
+        run: uv run --no-sync --python 3.13 python tools/build_windows_portable.py
 
       - name: Upload portable application
         uses: actions/upload-artifact@v4
