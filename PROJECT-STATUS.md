@@ -3,12 +3,12 @@
 **Project:** Nova Tag  
 **Status:** Active development — source-first development and testing; portable packaging is deliberately deferred until feature-complete acceptance  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **68%**  
-**Estimated remaining engineering effort:** **16–29 hours**, plus Windows acceptance and beta feedback
+**Estimated overall implementation progress:** **69%**  
+**Estimated remaining engineering effort:** **15–28 hours**, plus Windows acceptance and beta feedback
 
 ## Overall progress
 
-`[█████████████▋░░░░░]` 68%
+`[█████████████▊░░░░░]` 69%
 
 Progress reflects implementation maturity across the complete requested product. Code added but not yet validated in the Windows portable application is not counted as accepted functionality.
 
@@ -19,7 +19,7 @@ Progress reflects implementation maturity across the complete requested product.
 | Audio metadata tagging and Apple Music matching | 100% | **Finalised for the current project scope.** Not an active development priority; revisit only for a concrete new defect. |
 | Animated Apple Music artwork | 95% | Real Windows portable acceptance passed on a copied 20-track album. Animated WebP quality was inspected and approved by the user; original MP4 retained. |
 | Windows portable packaging | 92% | One-folder portable build passed a full copied-album run on Windows. Single-EXE bootstrap, extraction tests, fresh GitHub test suite, self-extracting EXE build and artifact upload all passed; clean-folder Windows extraction acceptance is pending. |
-| Standalone GUI workflow | 80% | Manual album workflow passed a real portable test. Two-mode home screen implemented; console suppression awaits rebuilt-app confirmation. |
+| Standalone GUI workflow | 90% | Manual album workflow passed a real portable test. Two-mode home screen, timestamped selectable log and Copy log action implemented; source-run acceptance of the latest logging changes is pending. |
 | Lidarr integration engine | 70% | Event adapter, file-settling logic and portable headless invocation path implemented. Actual service identity, permissions and real staging acceptance remain. |
 | GUI-based Lidarr setup and management | 45% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff implemented. Full setup wizard and automation controls remain. |
 | Release readiness | 40% | Fresh manual GitHub workflow passed tests and built/uploaded the single-EXE artifact. User acceptance of extraction and launch is pending; release tag and final publication remain. |
@@ -42,13 +42,17 @@ The processing log showed the 100000px Apple catalogue artwork request failed wi
 
 ## Development workflow — source first
 
-Routine development and acceptance testing will run directly from the main local project folder (`E:\\Navidrome\\Tools\\Nova Tag`) using its existing Python virtual environment. Do not build, upload or download a portable EXE for each code change. Make focused source changes, run targeted tests locally, launch the GUI from the project, and validate the actual workflow there. Keep temporary test data and previews inside the existing Git-ignored `Local-Only` area. Do not alter or delete user music; use copied albums and staging paths for integration tests.
+Routine development and acceptance testing run directly from the main local project folder (`E:\\Navidrome\\Tools\\Nova Tag`) using its existing Python virtual environment. GitHub branch `feature/animated-webp-size-limit` is the coordinated source for changes made in this workflow; pull completed changes into the existing local working copy with Git before testing. Do not build, upload or download a portable EXE for each code change. The source launcher `Start_Nova_Tag.bat` now starts the GUI through `.venv\\Scripts\\python.exe`. Keep temporary test data and previews inside the existing Git-ignored `Local-Only` area. Do not alter or delete user music; use copied albums and staging paths for integration tests.
 
 The portable build remains a final deliverable, not a development prerequisite. Once the GUI, animated artwork and Lidarr integration work reliably from source, perform one consolidated packaging build and final Windows portable acceptance. The versioned asset naming convention is `Nova Tag [version] Portable.exe` (for example, `Nova Tag 0.1.0-beta.2 Portable.exe`); never use `manual-build` in future artifact names.
 
-The local source folder is the active working copy. Remote GitHub changes should be consolidated and pushed only when explicitly appropriate; routine local iteration should not trigger Actions or large artifact downloads.
+Keep GitHub activity to the minimum needed: batch source updates, avoid unnecessary workflow runs and large artifact downloads, and pull completed changes into the existing local project before Windows acceptance.
 
 ## Recent implementation changes — pending source-run validation
+
+### Source GUI launcher
+
+`Start_Nova_Tag.bat` now launches `apit.gui` with the project's existing `.venv\\Scripts\\python.exe`, rather than depending on a separately installed `uv.exe` and a hard-coded Python 3.13 path. It checks for the virtual-environment interpreter and gives an actionable message if it is missing. The portable Lidarr custom-script launcher remains separate and unchanged.
 
 ### Windows child-process handling
 A shared process-launch helper adds Windows `CREATE_NO_WINDOW` to FFmpeg, FFprobe and dependency-detection subprocess calls. Captured output remains available to the GUI log. Explicit creation flags are preserved. Unit tests cover the Windows flag and preservation of caller-supplied flags.
@@ -70,9 +74,9 @@ The Lidarr screen:
 
 Unit tests cover configuration discovery, malformed/missing configuration, API-key header use, status parsing and rejected API keys.
 
-### Copyable Lidarr diagnostics log
+### Copyable GUI diagnostics logs
 
-The Lidarr integration screen now has its own timestamped, selectable text log and a **Copy log** button, following the manual album-processing window. It records configuration discovery, the detected local address and config path, the authenticated status request, connection outcome, Lidarr version/instance name, script-path copy actions and unexpected exceptions. API keys are explicitly excluded. This is a source change on the feature branch and still needs a rebuilt Windows application and GUI acceptance test.
+Both operating modes now have timestamped, selectable text logs and a **Copy log** button. The manual album log receives preview and processing output, progress messages, warnings/errors emitted by the processing engine, and full exception tracebacks. The Lidarr log records configuration discovery, the detected local address and config path, the authenticated status request, connection outcome, Lidarr version/instance name, script-path copy actions and unexpected exceptions. A shared formatter timestamps every line, including multiline tracebacks. Clipboard failures are reported in the visible status/log rather than silently claiming success. API keys remain excluded from Lidarr diagnostics. Automated formatter tests have been added; local Windows GUI acceptance is pending.
 
 ### Portable headless Lidarr invocation
 The portable build generates a managed `Lidarr Custom Script.bat` beside `NovaTag.exe`. The launcher calls the packaged executable with `--lidarr-event`, rather than depending on a system Python installation or development virtual environment. The executable dispatches the event to the existing Lidarr adapter without opening the GUI and appends stdout/stderr diagnostics to `RuntimeData/lidarr-integration.log`.
@@ -142,7 +146,7 @@ Estimates are engineering time, not elapsed calendar time. They may change as Wi
 
 ## Next objectives
 
-1. Continue source-run validation of the GUI and Lidarr integration in the main project folder; do not require a portable rebuild between changes.
+1. Pull the latest feature-branch changes into the main project folder, launch with `Start_Nova_Tag.bat`, and verify both timestamped Copy log buttons in the GUI.
 2. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
 3. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
 4. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
@@ -159,7 +163,7 @@ Audio metadata tagging is finalised for the current scope. Do not reopen it as a
 
 ## Development and CI policy
 
-Keep GitHub activity to the minimum needed. Development workflows are configured for manual dispatch on the feature branch to reduce automatic CI activity. The beta release workflow runs only on an explicit version tag or manual dispatch. The beta workflow was also added to the default `main` branch so GitHub exposes its `workflow_dispatch` control. Select `feature/animated-webp-size-limit` as the run branch to test the current candidate. The connected GitHub tools available here cannot submit the dispatch itself, so the run must be started in the Actions UI. Do not trigger repeated runs, broad scans or unnecessary pushes. Prefer targeted local validation and consolidate changes before remote updates.
+Keep GitHub activity to the minimum needed. Development workflows are configured to minimise automatic CI activity; the beta release workflow runs only on an explicit version tag or manual dispatch. The latest source changes include new GUI-log formatter tests, but no test suite or portable build has been run from this chat environment. Validate the focused tests and GUI behavior from the existing local `.venv` after pulling. Do not trigger repeated runs, broad scans or unnecessary pushes. Do not build or download an EXE for this source-first milestone.
 
 ## Development notes
 
