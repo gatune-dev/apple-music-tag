@@ -386,21 +386,37 @@ def main() -> None:
     ).pack(anchor="w", pady=(18, 0))
 
     lidarr_frame = ttk.Frame(root, padding=24)
+    lidarr_navigation = ttk.Frame(lidarr_frame)
+    lidarr_navigation.pack(fill="x", pady=(0, 10))
+    ttk.Button(
+        lidarr_navigation,
+        text="← Home",
+        command=lambda: show_view(home_frame),
+    ).pack(side="left")
     ttk.Label(lidarr_frame, text="Lidarr integration", font=("Segoe UI", 18, "bold")).pack(anchor="w")
     ttk.Label(
         lidarr_frame,
         text="Nova Tag can look for a local Lidarr installation and test its API connection.",
         wraplength=650,
-    ).pack(anchor="w", pady=(8, 18))
+    ).pack(anchor="w", pady=(8, 12))
     lidarr_status = tk.StringVar(value="Not checked yet.")
     lidarr_address = tk.StringVar(value="No Lidarr instance detected.")
     lidarr_version = tk.StringVar(value="")
     ttk.Label(lidarr_frame, text="Discovery").pack(anchor="w")
-    ttk.Label(lidarr_frame, textvariable=lidarr_address, wraplength=650).pack(anchor="w", pady=(4, 12))
+    ttk.Label(lidarr_frame, textvariable=lidarr_address, wraplength=650).pack(anchor="w", pady=(4, 8))
     ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
-    ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 4))
-    ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 12))
-    ttk.Label(lidarr_frame, text="Connection and integration log").pack(anchor="w", pady=(8, 4))
+    ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 2))
+    ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 4))
+    lidarr_primary_actions = ttk.Frame(lidarr_frame)
+    lidarr_primary_actions.pack(fill="x", pady=(2, 8))
+    lidarr_test_button = ttk.Button(lidarr_primary_actions, text="Test connection")
+    lidarr_test_button.pack(side="left")
+    ttk.Button(
+        lidarr_primary_actions,
+        text="Detect Lidarr again",
+        command=lambda: refresh_lidarr(),
+    ).pack(side="left", padx=(8, 0))
+    ttk.Label(lidarr_frame, text="Connection and integration log").pack(anchor="w", pady=(4, 4))
     lidarr_log_frame = ttk.Frame(lidarr_frame)
     lidarr_log_frame.pack(fill="both", expand=True, pady=(0, 8))
     lidarr_log = tk.Text(
@@ -489,10 +505,6 @@ def main() -> None:
         ),
     )
     copy_script_button.pack(anchor="w", pady=(0, 12))
-    lidarr_test_button = ttk.Button(lidarr_frame, text="Test connection")
-    lidarr_test_button.pack(anchor="w")
-    ttk.Button(lidarr_frame, text="Detect Lidarr again", command=lambda: refresh_lidarr()).pack(anchor="w", pady=(8, 18))
-    ttk.Button(lidarr_frame, text="Back to home", command=lambda: show_view(home_frame)).pack(anchor="w")
     ttk.Label(
         lidarr_frame,
         text="Connection testing is the first setup step. Script installation, service permissions and automation controls are still being built.",
