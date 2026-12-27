@@ -545,6 +545,7 @@ def main() -> None:
         active_lidarr["connected"] = False
         active_lidarr["notification_id"] = None
         lidarr_setup_button.configure(state="disabled")
+        lidarr_remove_button.configure(state="disabled")
         lidarr_version.set("")
         if connection is None:
             lidarr_address.set(
