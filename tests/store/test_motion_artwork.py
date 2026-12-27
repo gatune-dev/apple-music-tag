@@ -131,7 +131,10 @@ def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path
         lambda *args: {
             "width": 1024,
             "height": 1024,
-            "frames": [{}, {}],
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
             "duration_seconds": 2.0,
         },
     )
