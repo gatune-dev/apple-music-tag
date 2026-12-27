@@ -122,7 +122,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`; confirm that Custom Script output is imported into the visible Lidarr log and included by Copy log.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
-4. Pull the latest diagnostic update and launch the GUI. After confirming the new batch log is present, retry Install and test integration once; if it fails, copy both the GUI Lidarr log and the contents of `Lidarr-Custom-Script.log`. Do not run an album test yet.
+4. Pull the latest diagnostic update and launch the GUI. Retry Install and test integration once; the GUI now imports output from either the script folder or the shared ProgramData fallback. If it still fails, copy the GUI Lidarr log. Do not run an album test yet.
 5. Confirm the service-context test and MusicBrainz-tag verification plus 3-second album-wide quiet period before inviting a disposable album test.
 6. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 7. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
