@@ -190,7 +190,7 @@ _WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6), (55, 6), (5
 
 
 def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - FFprobe is resolved from managed tools or PATH.
         [
             ffprobe,
             "-v",
