@@ -7,6 +7,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -278,22 +279,52 @@ def ensure_lidarr_custom_script(
         saved_id = notification_id
         created = False
     else:
-        # Lidarr's POST endpoint always tests enabled providers, even when forceSave=true.
-        # Create it disabled first, then enable it with PUT + forceSave=true, which skips
-        # the automatic test. The explicit Test endpoint runs only after registration exists.
+        # Lidarr's CreateProvider endpoint runs a Custom Script test during POST,
+        # even when the submitted resource is disabled. Never point that implicit
+        # validation at the real wake script: use a short-lived, harmless success
+        # script for creation, then replace its path with the real launcher via PUT.
         resource["enable"] = False
-        saved = _api_request(
-            connection,
-            "POST",
-            "/api/v1/notification?forceSave=true",
-            payload=resource,
-            opener=opener,
-        )
+        check_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="ascii",
+                newline="",
+                prefix=".novatag-lidarr-registration-",
+                suffix=".bat",
+                dir=str(Path(path).parent),
+                delete=False,
+            ) as check_script:
+                check_script.write(
+                    "@echo off\\r\\n"
+                    "echo Nova Tag registration preflight succeeded.\\r\\n"
+                    "exit /b 0\\r\\n"
+                )
+                check_path = Path(check_script.name)
+            if not _set_notification_field(resource, "Path", str(check_path)):
+                raise RuntimeError("Lidarr's Custom Script schema lost its Path field.")
+            saved = _api_request(
+                connection,
+                "POST",
+                "/api/v1/notification?forceSave=true",
+                payload=resource,
+                opener=opener,
+            )
+        finally:
+            if check_path is not None:
+                try:
+                    check_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
         saved_id = saved.get("id") if isinstance(saved, dict) else None
         if not isinstance(saved_id, int):
             return LidarrScriptSetupResult(
                 False, "Lidarr did not confirm the initial Custom Script registration."
             )
+        # The real path is restored only after the harmless registration test passed.
+        if not _set_notification_field(resource, "Path", path):
+            raise RuntimeError("Lidarr's Custom Script schema lost its Path field.")
         resource["id"] = saved_id
         resource["enable"] = True
         _api_request(

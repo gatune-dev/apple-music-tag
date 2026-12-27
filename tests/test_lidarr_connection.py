@@ -120,7 +120,11 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
         if request.full_url.endswith("/api/v1/notification?forceSave=true"):
             payload = json.loads(request.data.decode("utf-8"))
             assert payload["name"] == "Nova Tag (managed)"
-            assert payload["fields"][0]["value"] == str(script.resolve())
+            preflight_path = Path(payload["fields"][0]["value"])
+            assert preflight_path.parent == script.parent
+            assert preflight_path.name.startswith(".novatag-lidarr-registration-")
+            assert preflight_path.suffix == ".bat"
+            assert preflight_path.read_text(encoding="ascii").endswith("exit /b 0\\r\\n")
             assert payload["fields"][1]["value"] == ""
             assert payload["onReleaseImport"] is True
             assert payload["onUpgrade"] is True
@@ -128,6 +132,7 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
             return Response({**payload, "id": 42})
         if request.full_url.endswith("/api/v1/notification/42?forceSave=true"):
             payload = json.loads(request.data.decode("utf-8"))
+            assert payload["fields"][0]["value"] == str(script.resolve())
             assert payload["enable"] is True
             return Response({**payload, "id": 42})
         raise AssertionError(request.full_url)
@@ -139,6 +144,7 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
     assert result.created is True
     assert result.notification_id == 42
     assert len(captured) == 4
+    assert not list(tmp_path.glob(".novatag-lidarr-registration-*.bat"))
 
 
 def test_ensure_lidarr_custom_script_updates_only_its_managed_entry(tmp_path):
