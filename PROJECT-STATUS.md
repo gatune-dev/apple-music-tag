@@ -61,14 +61,15 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Discovery of standard Windows Lidarr configuration locations.
 - Reading the configured port, URL base and API key without displaying the key.
 - Authenticated API status test, with asynchronous GUI behavior and useful connection diagnostics.
-- Managed custom-script path handoff for Lidarr's Settings > Connect > Custom Script.
+- GUI-managed, duplicate-safe Custom Script registration through Lidarr's notification API; enables Release Import and Upgrade only on Nova Tag's clearly named managed entry.
+- GUI action that asks Lidarr to execute the Custom Script Test event, validating the batch launcher and runtime-folder write access under Lidarr's service identity.
 - Separate Lidarr diagnostic log with timestamps and Copy log action.
 - Manual album window diagnostic log with timestamps and Copy log action.
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
-- Verify the newly prominent Lidarr Home and Test connection controls, then run the authenticated API test and capture its result.
-- Complete the Lidarr setup experience, including a safe manual connection fallback and persistent connection settings.
+- Validate API-managed registration and Lidarr's service-context script test on the user's actual installation.
+- Confirm whether the service identity can read the staging folders and share the required Nova Tag processing state safely.
 - Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
 - Verify the actual Lidarr process/service identity and its permissions to read imported albums, execute the integration entry point and access Nova Tag runtime/data folders.
 - Run a real test album through Lidarr using a disposable/staged copy. Verify event payload handling, file settling, processing, logging, repeat-event behavior and safe failure/review outcomes.
