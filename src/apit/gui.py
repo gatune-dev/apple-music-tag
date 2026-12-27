@@ -184,7 +184,7 @@ def main() -> None:
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
-    root.geometry("860x700")
+    root.geometry("860x720")
     root.minsize(720, 560)
     root.configure(background="#202124")
     style = ttk.Style(root)
@@ -258,7 +258,7 @@ def main() -> None:
     ttk.Button(
         navigation,
         text="Lidarr integration",
-        command=lambda: (show_view(lidarr_frame), refresh_lidarr()),
+        command=lambda: (show_view(lidarr_view), refresh_lidarr()),
     ).pack(side="left", padx=(8, 0))
     ttk.Label(frame, text="Album folder").pack(anchor="w")
     folder_row = ttk.Frame(frame)
@@ -405,7 +405,43 @@ def main() -> None:
         wraplength=560,
     ).pack(anchor="w", pady=(18, 0))
 
-    lidarr_frame = ttk.Frame(root, padding=18)
+    # Keep the entire Lidarr page reachable on shorter windows and smaller displays.
+    # The log can grow, but it must never push the script path or setup guidance off-screen.
+    lidarr_view = ttk.Frame(root)
+    lidarr_canvas = tk.Canvas(
+        lidarr_view,
+        background="#202124",
+        highlightthickness=0,
+        borderwidth=0,
+    )
+    lidarr_scrollbar = ttk.Scrollbar(
+        lidarr_view, orient="vertical", command=lidarr_canvas.yview
+    )
+    lidarr_canvas.configure(yscrollcommand=lidarr_scrollbar.set)
+    lidarr_canvas.pack(side="left", fill="both", expand=True)
+    lidarr_scrollbar.pack(side="right", fill="y")
+    lidarr_frame = ttk.Frame(lidarr_canvas, padding=18)
+    lidarr_canvas_window = lidarr_canvas.create_window(
+        (0, 0), window=lidarr_frame, anchor="nw"
+    )
+    lidarr_frame.bind(
+        "<Configure>",
+        lambda _event: lidarr_canvas.configure(
+            scrollregion=lidarr_canvas.bbox("all")
+        ),
+    )
+    lidarr_canvas.bind(
+        "<Configure>",
+        lambda event: lidarr_canvas.itemconfigure(
+            lidarr_canvas_window, width=event.width
+        ),
+    )
+    lidarr_canvas.bind(
+        "<MouseWheel>",
+        lambda event: lidarr_canvas.yview_scroll(
+            int(-event.delta / 120), "units"
+        ),
+    )
     lidarr_navigation = ttk.Frame(lidarr_frame)
     lidarr_navigation.pack(fill="x", pady=(0, 10))
     ttk.Button(
@@ -561,7 +597,7 @@ def main() -> None:
     active_lidarr = {"connection": None, "connected": False, "notification_id": None}
 
     def show_view(view) -> None:
-        for page in (home_frame, frame, lidarr_frame):
+        for page in (home_frame, frame, lidarr_view):
             page.pack_forget()
         view.pack(fill="both", expand=True)
 
