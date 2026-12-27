@@ -182,6 +182,7 @@ def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=
     payload = b"WEBP" + extended_header + animation + frames + padding
     return b"RIFF" + len(payload).to_bytes(4, "little") + payload
 
+
 def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
@@ -246,6 +247,7 @@ def test_animation_validation_checks_frame_timing_and_transparency(tmp_path):
     assert result["has_alpha"] is True
     with pytest.raises(RuntimeError, match="frame timing changed"):
         motion_artwork._validate_animation(path, expected_frame_durations=[0.5, 0.7])
+
 
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
     monkeypatch, tmp_path
@@ -349,6 +351,7 @@ def test_animation_validation_rejects_single_frame(tmp_path):
     target.write_bytes(_valid_webp_loop_fixture(frame_durations=(1000,)))
     with pytest.raises(RuntimeError, match="at least two"):
         motion_artwork._validate_animation(target)
+
 
 def test_request_bytes_retries_temporary_apple_server_errors(monkeypatch):
     calls = []
