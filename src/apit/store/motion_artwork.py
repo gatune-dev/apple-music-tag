@@ -192,14 +192,23 @@ _WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6), (55, 6), (5
 def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     result = subprocess.run(
         [
-            ffprobe, "-v", "error", "-select_streams", "v:0",
+            ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
             "-show_frames",
             "-show_entries",
             "stream=codec_name,width,height,duration:format=duration:"
             "frame=media_type,best_effort_timestamp_time,pkt_duration_time",
-            "-of", "json", str(path),
+            "-of",
+            "json",
+            str(path),
         ],
-        check=True, capture_output=True, text=True, timeout=120,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     payload: Any = json.loads(result.stdout)
     streams = payload.get("streams", []) if isinstance(payload, Mapping) else []
@@ -242,7 +251,9 @@ def _validate_webp_infinite_loop(path: Path) -> None:
         if chunk_type == b"ANIM":
             if chunk_size < 6:
                 raise RuntimeError("Animated WebP has an invalid ANIM chunk.")
-            loop_count = int.from_bytes(data[chunk_start + 4 : chunk_start + 6], "little")
+            loop_count = int.from_bytes(
+                data[chunk_start + 4 : chunk_start + 6], "little"
+            )
             if loop_count != 0:
                 raise RuntimeError("Animated WebP must loop indefinitely.")
             return
@@ -275,8 +286,10 @@ def _validate_animation(
         )
     width, height = probe.get("width"), probe.get("height")
     if (
-        not isinstance(width, int) or not isinstance(height, int)
-        or width < 1 or height < 1 or width <= 0 or height <= 0
+        not isinstance(width, int)
+        or not isinstance(height, int)
+        or width < 1
+        or height < 1
     ):
         raise RuntimeError(
             f"Animated cover dimensions are invalid or exceed 1024 px: "
@@ -287,9 +300,10 @@ def _validate_animation(
         raise RuntimeError(
             f"Animation frame count changed from {expected_frames} to {frames}."
         )
-    if expected_duration is not None and abs(
-        probe["duration_seconds"] - expected_duration
-    ) > 0.10:
+    if (
+        expected_duration is not None
+        and abs(probe["duration_seconds"] - expected_duration) > 0.10
+    ):
         raise RuntimeError(
             "Animation duration changed during conversion "
             f"({expected_duration:.3f}s to {probe['duration_seconds']:.3f}s)."
@@ -298,7 +312,9 @@ def _validate_animation(
     return probe
 
 
-def _webp_dimensions(source_width: int, source_height: int, max_long_edge: int) -> tuple[int, int]:
+def _webp_dimensions(
+    source_width: int, source_height: int, max_long_edge: int
+) -> tuple[int, int]:
     short_edge = min(source_width, source_height)
     long_edge = max(source_width, source_height)
     minimum_short_edge = min(_MIN_WEBP_SHORT_EDGE, short_edge)
@@ -313,7 +329,9 @@ def _webp_dimensions(source_width: int, source_height: int, max_long_edge: int) 
     return max(1, width), max(1, height)
 
 
-def _conversion_attempts(source_width: int, source_height: int) -> list[tuple[int, int, int, int]]:
+def _conversion_attempts(
+    source_width: int, source_height: int
+) -> list[tuple[int, int, int, int]]:
     attempts: list[tuple[int, int, int, int]] = []
     seen: set[tuple[int, int, int, int]] = set()
     for quality, effort in _WEBP_QUALITY_EFFORT:
