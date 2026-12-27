@@ -253,6 +253,7 @@ def _has_alpha(pixel_format: Any) -> bool:
         ("yuva", "gbrap", "rgba", "bgra", "argb", "abgr", "ya", "ayuv")
     )
 
+
 def _validate_webp_infinite_loop(path: Path) -> None:
     """Require an infinite animation loop in the WebP ANIM chunk."""
     data = path.read_bytes()
@@ -277,6 +278,8 @@ def _validate_webp_infinite_loop(path: Path) -> None:
             return
         offset = chunk_end + (chunk_size % 2)
     raise RuntimeError("Animated WebP is missing its animation loop metadata.")
+
+
 def _validate_animation(
     ffprobe: str,
     path: Path,
@@ -312,8 +315,7 @@ def _validate_animation(
         or height < 1
     ):
         raise RuntimeError(
-            f"Animated cover dimensions are invalid or exceed 1024 px: "
-            f"{width!r}x{height!r}."
+            f"Animated cover dimensions are invalid: {width!r}x{height!r}."
         )
     frames = len(probe["frames"])
     if expected_frames is not None and frames != expected_frames:
@@ -330,10 +332,16 @@ def _validate_animation(
         )
     if expected_timestamps is not None:
         actual_timestamps = _frame_timestamps(probe["frames"])
-        if len(actual_timestamps) != len(expected_timestamps) or any(
+        actual_offsets = [
+            timestamp - actual_timestamps[0] for timestamp in actual_timestamps
+        ]
+        expected_offsets = [
+            timestamp - expected_timestamps[0] for timestamp in expected_timestamps
+        ]
+        if len(actual_offsets) != len(expected_offsets) or any(
             abs(actual - expected) > 0.02
             for actual, expected in zip(
-                actual_timestamps, expected_timestamps, strict=True
+                actual_offsets, expected_offsets, strict=True
             )
         ):
             raise RuntimeError("Animation frame timing changed during conversion.")
