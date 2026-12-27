@@ -4,7 +4,7 @@
 **Status:** Active development — not a stable release  
 **Last updated:** 2026-12-27  
 **Estimated overall implementation progress:** **55%**  
-**Estimated remaining engineering effort:** **30–45 hours**, plus time for user-side Windows acceptance tests and any newly discovered defects
+**Estimated remaining engineering effort:** **28–45 hours**, plus time for user-side Windows acceptance tests and any newly discovered defects
 
 ## Overall progress
 
@@ -51,7 +51,7 @@ These CI results validate the implementation and build pipeline; they do not rep
 - Core MusicBrainz enrichment and Lidarr event-handling components are present. End-user Lidarr setup and operation through the main GUI still require completion and acceptance.
 - Review/approval state and processing-state persistence are present.
 - Automated unit and integration test suites are included.
-- Windows launch scripts and dependency configuration are included.
+- Windows launch scripts and dependency configuration are included. `Start_Nova_Tag.bat` is the current one-click development launcher and remains part of the official repository until the full portable release makes it unnecessary.
 
 These are implementation statements, not a claim that every feature has passed end-to-end acceptance testing.
 
@@ -71,7 +71,7 @@ Estimates are engineering time, not elapsed calendar time. They may change when 
 
 ## Next objective
 
-1. Get the current feature branch onto the user's PC in a separate working-copy folder, without disturbing the existing project folder or private preview.
+1. Deliver the verified feature-branch improvements into the existing Windows project folder without replacing its Git metadata or creating a second long-lived working copy.
 2. Run the portable build and animated-artwork acceptance test on Windows with a real Apple Motion asset. Keep live-library writes disabled.
 3. Prioritise independent metadata round-trip verification before enabling any unattended processing.
 4. Continue with GUI-based Lidarr setup and controlled staging validation.
