@@ -365,7 +365,8 @@ def main(*, wake_on_start: bool = False) -> None:
                 "Folder not found", f"The selected folder does not exist:\n{folder}"
             )
             return
-        if running:
+        if running or lidarr_import_worker["active"]:
+            status_value.set("Another album is already being processed. It will run next in the Lidarr queue.")
             return
         running = True
         preview_button.configure(state="disabled")
@@ -661,7 +662,7 @@ def main(*, wake_on_start: bool = False) -> None:
         ).start()
 
     def start_lidarr_import_worker() -> None:
-        if lidarr_import_worker["active"] or lidarr_pending_queue.empty():
+        if running or lidarr_import_worker["active"] or lidarr_pending_queue.empty():
             return
         lidarr_import_worker["active"] = True
 
@@ -676,6 +677,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 if imported_album is None:
                     continue
                 lidarr_active_folders.add(folder_key)
+                events.put(("lidarr_import_started", imported_album))
                 try:
                     result = process_imported_album(
                         imported_album.track_paths,
@@ -723,7 +725,15 @@ def main(*, wake_on_start: bool = False) -> None:
         ).start()
 
     def queue_lidarr_imports(imports) -> None:
-        for imported_album in imports:
+        # Lidarr history may return groups in reverse or unspecified order.
+        # Sort by the first track-import timestamp so the queue is FIFO.
+        for imported_album in sorted(
+            imports,
+            key=lambda item: (
+                item.first_event_date or item.latest_event_date or "",
+                item.album_id,
+            ),
+        ):
             if not imported_album.track_paths:
                 continue
             folder_key = str(imported_album.track_paths[0].parent.resolve()).casefold()
@@ -749,11 +759,16 @@ def main(*, wake_on_start: bool = False) -> None:
                     existing.latest_event_date,
                     imported_album.latest_event_date,
                 )
+                first_date = min(
+                    existing.first_event_date or existing.latest_event_date,
+                    imported_album.first_event_date or imported_album.latest_event_date,
+                )
                 lidarr_pending_imports[folder_key] = LidarrAlbumImport(
                     imported_album.album_id,
                     merged_paths,
                     merged_ids,
                     latest_date,
+                    first_date,
                 )
         start_lidarr_import_worker()
 
@@ -1027,12 +1042,57 @@ def main(*, wake_on_start: bool = False) -> None:
                     append_lidarr_log(f"Lidarr: {event[1]}")
                 elif event[0] == "lidarr_imports":
                     queue_lidarr_imports(event[1])
+                elif event[0] == "lidarr_import_started":
+                    imported_album = event[1]
+                    folder = imported_album.track_paths[0].parent
+                    running = True
+                    folder_value.set(str(folder))
+                    show_view(frame)
+                    root.deiconify()
+                    root.lift()
+                    root.focus_force()
+                    preview_button.configure(state="disabled")
+                    process_button.configure(state="disabled")
+                    browse_button.configure(state="disabled")
+                    status_value.set(
+                        f"Processing Lidarr album {imported_album.album_id}…"
+                    )
+                    append_log(
+                        f"\\n--- Automatic Lidarr processing: {folder} ---"
+                    )
+                    append_log(
+                        f"Queue position: now processing; {len(lidarr_pending_imports)} album(s) waiting."
+                    )
+                    if not progress_bar.winfo_ismapped():
+                        progress_bar.pack(side="right", padx=(8, 0))
+                    progress_bar.start(12)
                 elif event[0] == "lidarr_import_log":
                     append_lidarr_log(event[1])
+                    append_log(event[1])
                 elif event[0] == "lidarr_import_progress":
+                    status_value.set(event[1])
                     append_lidarr_log(event[1])
+                    append_log(event[1])
                 elif event[0] == "lidarr_import_finished":
                     imported_album, result, error_text = event[1:]
+                    progress_bar.stop()
+                    progress_bar.pack_forget()
+                    running = False
+                    preview_button.configure(state="normal")
+                    process_button.configure(state="normal")
+                    browse_button.configure(state="normal")
+                    if error_text is not None:
+                        status_value.set("Automatic processing failed. See the processing log.")
+                        append_log("Automatic Lidarr processing failed; the import will be retried.")
+                    elif result is CommandResult.SUCCESS:
+                        status_value.set("Lidarr album completed successfully.")
+                        append_log("Automatic Lidarr processing completed successfully.")
+                    elif result is CommandResult.NEEDS_REVIEW:
+                        status_value.set("Album needs manual edition review; no files were changed.")
+                        append_log("Automatic processing stopped safely: manual edition review is required.")
+                    else:
+                        status_value.set("Lidarr album processing failed; see the log.")
+                        append_log(f"Automatic processing returned: {result}")
                     if error_text is not None:
                         append_lidarr_log(
                             f"Automatic processing failed for Lidarr album {imported_album.album_id}."
@@ -1113,6 +1173,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     else:
                         status_value.set("Processing failed; see the log.")
                         append_log(f"Album processing finished with result: {result}")
+                    start_lidarr_import_worker()
         except queue.Empty:
             pass
         root.after(100, poll)
