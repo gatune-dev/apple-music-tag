@@ -157,18 +157,20 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
 
 
 @pytest.mark.parametrize(
-    ("source_width", "source_height", "expected"),
+    ("source_width", "source_height", "max_long_edge", "expected"),
     [
-        (1600, 901, (1137, 640)),
-        (2000, 1001, (1279, 640)),
-        (1024, 683, (1024, 683)),
+        (1600, 901, 1024, (1137, 640)),
+        (2000, 1001, 1024, (1279, 640)),
+        (1024, 683, 1024, (1024, 683)),
+        (2000, 1000, 1281, (1281, 641)),
     ],
 )
 def test_webp_dimensions_match_ffmpeg_aspect_ratio_rounding(
-    source_width, source_height, expected
+    source_width, source_height, max_long_edge, expected
 ):
     assert (
-        motion_artwork._webp_dimensions(source_width, source_height, 1024) == expected
+        motion_artwork._webp_dimensions(source_width, source_height, max_long_edge)
+        == expected
     )
 
 
