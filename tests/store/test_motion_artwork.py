@@ -323,7 +323,7 @@ def test_real_ffmpeg_encoder_preserves_non_square_webp_dimensions(tmp_path):
     if not ffmpeg or not ffprobe:
         pytest.skip("FFmpeg and FFprobe are required for this integration test.")
     source = tmp_path / "source-portrait-ratio.mp4"
-    subprocess.run(
+    subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
         [
             ffmpeg,
             "-nostdin",
