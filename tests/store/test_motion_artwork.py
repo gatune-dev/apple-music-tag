@@ -24,6 +24,7 @@ def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(monkey
     monkeypatch.setattr(motion_artwork, '_validate_animation', lambda *args, **kwargs: validations.append((args, kwargs)))
     result = motion_artwork.create_animated_cover(123, 'us', tmp_path, ffmpeg='ffmpeg', ffprobe='ffprobe')
     assert result == tmp_path / 'cover-animated.webp'
+    assert result is not None
     assert result.is_file() and source.read_bytes() == b'audio'
     assert len(commands) == 2
     command = commands[1]
