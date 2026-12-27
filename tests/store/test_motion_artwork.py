@@ -158,7 +158,7 @@ def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path
         raise RuntimeError("encoder failed")
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fail_attempt)
-    with pytest.raises(RuntimeError, match="20 MiB"):
+    with pytest.raises(RuntimeError, match="20 MB"):
         motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
     assert target.read_bytes() == b"previous valid artwork"
     assert list(tmp_path.glob(".webp-attempt-*")) == []
