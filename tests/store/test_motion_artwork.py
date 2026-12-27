@@ -67,7 +67,7 @@ def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
     assert "-t" not in command and "-fs" not in command
     assert validations[0][1]["expected_frames"] == 2
     assert validations[0][1]["expected_duration"] == 2.0
-    assert validations[0][1]["expected_dimensions"] == (1080, 1080)
+    assert validations[0][1]["expected_dimensions"] == (1024, 1024)
     assert (tmp_path / "cover-animated-original.mp4").is_file()
 
 
@@ -177,7 +177,7 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
             "-f",
             "lavfi",
             "-i",
-            "testsrc=size=640x640:rate=2:duration=1",
+            "testsrc=size=640x640:rate=2:duration=2",
             "-c:v",
             "libx264",
             "-pix_fmt",
@@ -196,8 +196,8 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
         ffprobe,
         target,
         "webp",
-        expected_frames=2,
-        expected_duration=1.0,
+        expected_frames=4,
+        expected_duration=2.0,
     )
     assert probe["width"] == 640
     assert probe["height"] == 640
@@ -269,7 +269,10 @@ def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
         lambda *args: {
             "width": 1080,
             "height": 1080,
-            "frames": [{}, {}],
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
             "duration_seconds": 2.0,
         },
     )
