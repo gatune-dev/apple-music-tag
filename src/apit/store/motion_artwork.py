@@ -288,8 +288,12 @@ def _webp_animation_info(path: Path) -> dict[str, Any]:
             flags = data[chunk_start]
             animation_flag = bool(flags & 0x02)
             has_alpha = bool(flags & 0x10)
-            width = 1 + int.from_bytes(data[chunk_start + 4 : chunk_start + 7], "little")
-            height = 1 + int.from_bytes(data[chunk_start + 7 : chunk_start + 10], "little")
+            width = 1 + int.from_bytes(
+                data[chunk_start + 4 : chunk_start + 7], "little"
+            )
+            height = 1 + int.from_bytes(
+                data[chunk_start + 7 : chunk_start + 10], "little"
+            )
             canvas = (width, height)
         elif chunk_type == b"ANIM":
             if chunk_size < 6:
@@ -313,12 +317,16 @@ def _webp_animation_info(path: Path) -> dict[str, Any]:
                 inner_start = inner_offset + 8
                 inner_end = inner_start + inner_size
                 if inner_end > chunk_end:
-                    raise RuntimeError("Animated WebP frame contains a truncated image chunk.")
+                    raise RuntimeError(
+                        "Animated WebP frame contains a truncated image chunk."
+                    )
                 if inner_type in (b"VP8 ", b"VP8L") and inner_size > 0:
                     has_image_data = True
                 inner_offset = inner_end + (inner_size % 2)
             if not has_image_data:
-                raise RuntimeError("Animated WebP frame is missing its encoded image data.")
+                raise RuntimeError(
+                    "Animated WebP frame is missing its encoded image data."
+                )
             frame_durations.append(duration_ms / 1000)
         offset = chunk_end + (chunk_size % 2)
     if canvas is None or canvas[0] < 1 or canvas[1] < 1:
@@ -372,12 +380,18 @@ def _validate_animation(
         raise RuntimeError(
             f"Animation frame count changed from {expected_frames} to {frames}."
         )
-    if expected_dimensions is not None and (info["width"], info["height"]) != expected_dimensions:
+    if (
+        expected_dimensions is not None
+        and (info["width"], info["height"]) != expected_dimensions
+    ):
         raise RuntimeError(
             f"Animated cover dimensions changed: expected {expected_dimensions[0]}x"
             f"{expected_dimensions[1]}, got {info['width']}x{info['height']}."
         )
-    if expected_duration is not None and abs(sum(frame_durations) - expected_duration) > 0.10:
+    if (
+        expected_duration is not None
+        and abs(sum(frame_durations) - expected_duration) > 0.10
+    ):
         raise RuntimeError(
             "Animation duration changed during conversion "
             f"({expected_duration:.3f}s to {sum(frame_durations):.3f}s)."
@@ -395,6 +409,7 @@ def _validate_animation(
     if expected_alpha and not info["has_alpha"]:
         raise RuntimeError("Animated WebP lost source transparency.")
     return info
+
 
 def _webp_dimensions(
     source_width: int, source_height: int, max_long_edge: int
