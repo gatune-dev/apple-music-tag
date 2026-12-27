@@ -1,14 +1,14 @@
 # Project Status
 
 **Project:** Nova Tag  
-**Status:** Active development — not a stable release  
+**Status:** Active development — first public portable beta build pipeline prepared  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **65%**  
-**Estimated remaining engineering effort:** **17–30 hours**, plus Windows acceptance and any defects found during staging
+**Estimated overall implementation progress:** **66%**  
+**Estimated remaining engineering effort:** **16–29 hours**, plus Windows acceptance and beta feedback
 
 ## Overall progress
 
-`[█████████████░░░░░░░]` 65%
+`[█████████████▏░░░░░░]` 66%
 
 Progress reflects implementation maturity across the complete requested product. Code added but not yet validated in the Windows portable application is not counted as accepted functionality.
 
@@ -18,15 +18,15 @@ Progress reflects implementation maturity across the complete requested product.
 |---|---:|---|
 | Audio metadata tagging and Apple Music matching | 100% | **Finalised for the current project scope.** Not an active development priority; revisit only for a concrete new defect. |
 | Animated Apple Music artwork | 95% | Real Windows portable acceptance passed on a copied 20-track album. Animated WebP quality was inspected and approved by the user; original MP4 retained. |
-| Windows portable packaging | 95% | One-folder portable build launched and completed a full copied-album run on the user's Windows PC. Not a single-file executable. |
-| Standalone GUI workflow | 80% | Manual album workflow passed a real portable test. GUI now has an initial two-mode home screen; console suppression implementation awaits Windows revalidation. |
-| Lidarr integration engine | 70% | Event adapter, file-settling logic and portable headless invocation path are implemented. Actual service identity, permissions and real staging acceptance remain. |
-| GUI-based Lidarr setup and management | 40% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff are implemented. Full script registration, service diagnostics, settings persistence and automation controls remain. |
-| Release readiness and final privacy review | 20% | Not release-ready. |
+| Windows portable packaging | 95% | One-folder portable build launched and completed a full copied-album run on Windows. First public beta release pipeline is prepared; fresh release build still pending. |
+| Standalone GUI workflow | 80% | Manual album workflow passed a real portable test. Two-mode home screen implemented; console suppression awaits rebuilt-app confirmation. |
+| Lidarr integration engine | 70% | Event adapter, file-settling logic and portable headless invocation path implemented. Actual service identity, permissions and real staging acceptance remain. |
+| GUI-based Lidarr setup and management | 40% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff implemented. Full setup wizard and automation controls remain. |
+| Release readiness | 30% | First beta release pipeline prepared; beta must pass a fresh Windows build and test run before publication. |
 
 ## Current milestone
 
-**Build a genuinely user-friendly Lidarr connection and automation experience inside the main GUI.**
+**Prepare the first public portable beta while continuing the user-friendly Lidarr integration.**
 
 The portable build has passed initial real-world Windows acceptance:
 - GUI opened without error and remained responsive.
@@ -48,7 +48,7 @@ A shared process-launch helper adds Windows `CREATE_NO_WINDOW` to FFmpeg, FFprob
 This is not yet a user-accepted fix. Rebuild and re-test the portable app to confirm no Command Prompt windows appear and useful diagnostics remain visible.
 
 ### Two-mode GUI and initial Lidarr connection
-The GUI now opens with two clear choices:
+The GUI opens with two clear choices:
 1. **Manual album tagging** — retains the existing preview/process workflow.
 2. **Lidarr integration** — opens a discovery and connection screen.
 
@@ -63,11 +63,21 @@ The Lidarr screen:
 Unit tests cover configuration discovery, malformed/missing configuration, API-key header use, status parsing and rejected API keys.
 
 ### Portable headless Lidarr invocation
-The portable build now generates a managed `Lidarr Custom Script.bat` beside `NovaTag.exe`. The launcher calls the packaged executable with `--lidarr-event`, rather than depending on a system Python installation or the development virtual environment. The executable dispatches the event to the existing Lidarr adapter without opening the GUI and appends stdout/stderr diagnostics to `RuntimeData/lidarr-integration.log`.
+The portable build generates a managed `Lidarr Custom Script.bat` beside `NovaTag.exe`. The launcher calls the packaged executable with `--lidarr-event`, rather than depending on a system Python installation or development virtual environment. The executable dispatches the event to the existing Lidarr adapter without opening the GUI and appends stdout/stderr diagnostics to `RuntimeData/lidarr-integration.log`.
 
 This removes the development-only `.venv` assumption from the portable integration path. It still needs a rebuilt portable artifact and an actual Lidarr invocation test under the configured Lidarr process identity.
 
 **Important limitation:** the current GUI connection screen does not yet register the custom script through Lidarr or configure all automation settings. Copying the managed script path is an interim guided handoff, not full setup completion. Service identity and album-folder permissions are not yet proven.
+
+## First public beta distribution
+
+A dedicated Windows beta-release workflow has been prepared. It is intentionally triggered only by:
+- A manual workflow dispatch for a temporary build artifact; or
+- A version tag matching `v*-beta.*`, which builds, runs the test suite, packages the portable folder as a ZIP, generates a SHA-256 checksum, and publishes a GitHub prerelease.
+
+The release asset is a versioned ZIP rather than a short-lived Actions artifact. This makes the download stable and easier to share; download speed depends on GitHub/network conditions and is not guaranteed to improve.
+
+The proposed first beta is an early public test build, not a stable release. Its release notes clearly state that Lidarr automation is experimental and that service permissions and full end-to-end integration have not yet passed acceptance. A beta tag should be published only after the release workflow completes successfully.
 
 ## Product direction
 
@@ -94,43 +104,46 @@ The GUI must never move accepted albums into the main Navidrome library or chang
 - Lidarr custom-script adapter with event parsing, conservative file-settling gate, non-interactive review and distinct NEEDS_REVIEW result.
 - GUI-based initial Lidarr discovery and authenticated API connection test.
 - Portable headless event dispatch and generated custom-script launcher.
+- Windows subprocess console suppression helper.
+- Dedicated Windows beta release workflow with versioned ZIP and SHA-256 asset.
 - `Start_Nova_Tag.bat` remains in the official repository until the full portable release makes it unnecessary.
 
 ## Remaining objectives and estimated effort
 
 | Objective | Estimated engineering effort |
 |---|---:|
-| Rebuild portable app and verify console suppression, headless launcher and GUI diagnostics | 1–2 hours |
+| Build and verify first public beta; confirm console suppression and release ZIP/checksum | 1–2 hours |
 | Additional animated-artwork edge cases on Windows | 1–3 hours |
 | Finish manual GUI usability and acceptance | 1–2 hours |
 | Lidarr setup wizard: manual fallback, secure key handling, connection persistence and status | 3–5 hours |
 | Register/configure custom script from GUI and validate required Lidarr settings | 2–4 hours |
 | Discover actual service identity, permissions, executable/runtime and shared data access | 3–5 hours |
 | Real Lidarr staging test: event payload, file stability, idempotency, locking and safe failure | 3–5 hours |
-| Clean-location portable acceptance and release/privacy checks | 2–4 hours |
-| **Total** | **17–30 hours** |
+| Clean-location portable acceptance, beta feedback and release/privacy checks | 2–4 hours |
+| **Total** | **16–29 hours** |
 
 Estimates are engineering time, not elapsed calendar time. They may change as Windows staging exposes defects.
 
 ## Next objectives
 
-1. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
-2. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
-3. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
-4. Distinguish API connection, script invocation, runtime/permission test and actual album-processing validation. A lightweight Test event must never be reported as proof of end-to-end processing.
-5. Validate a real Lidarr import using a disposable synthetic album and the actual configured process identity.
-6. Rebuild the portable application and verify that child console windows no longer appear while progress and errors remain visible in the main GUI.
-7. Complete controlled release and privacy checks.
+1. Publish the first beta only after the tagged Windows build and tests succeed.
+2. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
+3. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
+4. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
+5. Distinguish API connection, script invocation, runtime/permission test and actual album-processing validation. A lightweight Test event must never be reported as proof of end-to-end processing.
+6. Validate a real Lidarr import using a disposable synthetic album and the actual configured process identity.
+7. Rebuild the portable application and verify that child console windows no longer appear while progress and errors remain visible in the main GUI.
+8. Complete controlled release and privacy checks.
 
 ## Safety and release status
 
-Do not treat the current source snapshot or temporary CI artifact as a stable release. Do not run unattended processing against a personal music library during acceptance. Use copies and a staging location.
+Do not treat the current source snapshot or temporary CI artifact as a stable release. The first beta is for controlled testing only. Do not run unattended processing against a personal music library during acceptance. Use copies and a staging location.
 
 Audio metadata tagging is finalised for the current scope. Do not reopen it as a priority based on the earlier suspected issue; Lidarr interference was identified as the cause of the apparent tagging problem. Investigate only a concrete, reproducible new defect.
 
 ## Development and CI policy
 
-Keep GitHub activity to the minimum needed. Development workflows are configured for manual dispatch on the feature branch to reduce automatic CI activity. Do not trigger repeated runs, broad scans or unnecessary pushes. Prefer targeted local validation and consolidate changes before remote updates.
+Keep GitHub activity to the minimum needed. Development workflows are configured for manual dispatch on the feature branch to reduce automatic CI activity. The beta release workflow runs only on an explicit version tag or manual dispatch. Do not trigger repeated runs, broad scans or unnecessary pushes. Prefer targeted local validation and consolidate changes before remote updates.
 
 ## Development notes
 

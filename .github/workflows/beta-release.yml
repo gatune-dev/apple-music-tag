@@ -1,0 +1,100 @@
+name: Windows portable beta release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*-beta.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and package Windows portable beta
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install locked application and test dependencies
+        run: uv sync --frozen --group dev --python 3.13
+
+      - name: Install pinned PyInstaller build dependency
+        run: uv pip install --python .venv\Scripts\python.exe -r tools/requirements-build.txt
+
+      - name: Run test suite
+        run: uv run --no-sync --python 3.13 pytest
+
+      - name: Build portable application and bundle FFmpeg
+        run: uv run --no-sync --python 3.13 python tools/build_windows_portable.py
+
+      - name: Package portable ZIP and SHA-256 checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$') {
+            $tag = "manual-build"
+          }
+          $zip = "NovaTag-Windows-Portable-$tag.zip"
+          Compress-Archive -Path "dist/NovaTag/*" -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+          "PORTABLE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PORTABLE_HASH=$zip.sha256" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload manual build artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaTag-Windows-Portable
+          path: |
+            ${{ env.PORTABLE_ZIP }}
+            ${{ env.PORTABLE_HASH }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub beta release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Nova Tag ${{ github.ref_name }}
+          prerelease: true
+          draft: false
+          make_latest: false
+          files: |
+            ${{ env.PORTABLE_ZIP }}
+            ${{ env.PORTABLE_HASH }}
+          body: |
+            ## Nova Tag — Windows portable beta
+
+            This is an early public beta for testing. It is a **one-folder portable Windows application** packaged as a ZIP; it is not a single-file executable and does not require a separate Python or FFmpeg installation.
+
+            ### Included
+            - Nova Tag desktop GUI and manual album-processing workflow.
+            - Bundled FFmpeg and FFprobe.
+            - Initial Lidarr discovery and API connection screen.
+            - Managed Lidarr custom-script launcher (integration setup is still experimental and is not yet a complete one-click setup wizard).
+            - Animated Apple Music artwork conversion to validated WebP.
+
+            ### Important beta limitations
+            - Back up or copy albums before testing; do not use your only copy.
+            - Lidarr automation is under active development. Do not enable unattended processing on a personal library yet.
+            - This beta has not completed full end-to-end Lidarr service-permission acceptance.
+            - Application data is stored in the RuntimeData folder beside the executable.
+
+            Please report reproducible bugs with the Nova Tag log and Windows version. Do not include API keys, credentials or private music-library paths in public reports.
+
+            The accompanying SHA-256 file can be used to verify the ZIP download.
