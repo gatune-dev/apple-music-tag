@@ -346,6 +346,32 @@ def test_lidarr_custom_script(
     return True, "Lidarr's Custom Script test completed successfully."
 
 
+def disable_lidarr_custom_script(
+    connection: LidarrConnection,
+    notification_id: int,
+    *,
+    opener: Callable = urlopen,
+) -> str:
+    """Disable the managed notification after a failed test to prevent live event runs."""
+    resource = _api_request(
+        connection,
+        "GET",
+        f"/api/v1/notification/{notification_id}",
+        opener=opener,
+    )
+    if not isinstance(resource, dict):
+        raise RuntimeError("Lidarr did not return the managed notification for safe disable.")
+    resource["enable"] = False
+    _api_request(
+        connection,
+        "PUT",
+        f"/api/v1/notification/{notification_id}?forceSave=true",
+        payload=resource,
+        opener=opener,
+    )
+    return "The Nova Tag notification was disabled because its test failed; it will not run on live imports."
+
+
 def get_lidarr_script_diagnostics(
     connection: LidarrConnection,
     *,

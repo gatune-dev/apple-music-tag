@@ -348,3 +348,41 @@ def test_lidarr_script_diagnostics_reads_debug_and_error_logs():
 
     assert "launcher diagnostic" in result
     assert len(calls) == 2
+
+
+
+def test_disable_lidarr_custom_script_turns_off_only_the_managed_notification():
+    import json
+
+    from apit.lidarr_connection import disable_lidarr_custom_script
+
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return json.dumps(self.payload).encode("utf-8")
+
+    def opener(request, timeout):
+        calls.append(request)
+        if request.full_url.endswith("/notification/12"):
+            return Response({"id": 12, "name": "Nova Tag (managed)", "enable": True})
+        if request.full_url.endswith("/notification/12?forceSave=true"):
+            payload = json.loads(request.data.decode("utf-8"))
+            assert payload["enable"] is False
+            return Response(payload)
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    message = disable_lidarr_custom_script(connection, 12, opener=opener)
+
+    assert "disabled" in message
+    assert len(calls) == 2

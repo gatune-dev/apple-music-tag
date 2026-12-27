@@ -178,7 +178,7 @@ def main() -> None:
         discover_lidarr,
         check_lidarr_connection,
         ensure_lidarr_custom_script,
-        test_lidarr_custom_script,\n        get_lidarr_script_diagnostics,
+        test_lidarr_custom_script,\n        get_lidarr_script_diagnostics,\n        disable_lidarr_custom_script,
         remove_lidarr_custom_script,
     )
 
@@ -713,6 +713,14 @@ def main() -> None:
                 )
                 events.put(("lidarr_setup_tested", setup.notification_id, success, message))
                 if not success:
+                    try:
+                        disabled_message = disable_lidarr_custom_script(
+                            connection, setup.notification_id
+                        )
+                    except Exception as disable_error:
+                        events.put(("lidarr_api_diagnostics", f"WARNING: Could not disable the failed integration automatically: {disable_error}"))
+                    else:
+                        events.put(("lidarr_api_diagnostics", disabled_message))
                     try:
                         diagnostics = get_lidarr_script_diagnostics(connection)
                     except Exception as diagnostic_error:
