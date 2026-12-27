@@ -360,7 +360,9 @@ def test_animated_cover_reports_progress_stages(monkeypatch, tmp_path):
         Path(command[-1]).write_bytes(b"generated animated image" * 100)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
     progress = []
 
     result = motion_artwork.create_animated_cover(
