@@ -13,6 +13,7 @@ from apit.gui_logging import (
     cleanup_expired_logs,
     default_logs_directory,
     format_log_entry,
+    prepare_logs_directory_for_service,
     read_logs_created_since,
 )
 from pathlib import Path
@@ -156,7 +157,8 @@ def main() -> None:
     configure_portable_data_directory()
     configure_tcl_tk_environment()
     try:
-        expired_log_count = cleanup_expired_logs(default_logs_directory())
+        logs_directory = prepare_logs_directory_for_service(default_logs_directory())
+        expired_log_count = cleanup_expired_logs(logs_directory)
         log_cleanup_error = None
     except OSError as error:
         expired_log_count = 0

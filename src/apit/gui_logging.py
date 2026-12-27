@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import os
 import re
+import subprocess
 
 
 _BACKUP_LOG_NAME = re.compile(r"^\d{8}_\d{6}_\d{3}_[A-Za-z0-9][A-Za-z0-9_-]*\.log$")
@@ -25,6 +26,26 @@ def default_logs_directory(program_data: str | Path | None = None) -> Path:
         os.environ.get("ProgramData", r"C:\ProgramData")
     )
     return root / "Nova Tag" / "logs"
+
+
+def prepare_logs_directory_for_service(directory: str | Path) -> Path:
+    """Create the backup folder and allow only LocalService to write its logs."""
+    folder = Path(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        result = subprocess.run(
+            ["icacls", str(folder), "/grant", "*S-1-5-19:(OI)(CI)M"],
+            check=False,
+            capture_output=True,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError as error:
+        raise OSError(f"Could not prepare the Lidarr service log folder: {error}") from error
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "icacls returned an error").strip()
+        raise OSError(f"Could not grant LocalService access to the Nova Tag logs folder: {detail}")
+    return folder
 
 
 def cleanup_expired_logs(
