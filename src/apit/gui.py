@@ -563,7 +563,7 @@ def main(*, wake_on_start: bool = False) -> None:
     script_heading = ttk.Frame(lidarr_frame)
     script_heading.pack(fill="x", pady=(0, 4))
     ttk.Label(script_heading, text="Integration script").pack(side="left")
-    
+
     def copy_lidarr_script_path() -> None:
         if lidarr_script_path is None or not lidarr_script_path.is_file():
             lidarr_status.set("The managed script is not present in this build yet.")
