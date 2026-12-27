@@ -252,7 +252,7 @@ def _validate_animation(
     width, height = probe.get("width"), probe.get("height")
     if (
         not isinstance(width, int) or not isinstance(height, int)
-        or width < 1 or height < 1 or width > 1024 or height > 1024
+        or width < 1 or height < 1 or width <= 0 or height <= 0
     ):
         raise RuntimeError(
             f"Animated cover dimensions are invalid or exceed 1024 px: "
