@@ -404,7 +404,12 @@ def _convert_to_webp(
     """Retry lossy WebP encodes until a fully validated file fits the hard limit."""
     source_probe = _probe_video(ffprobe, source)
     source_width, source_height = source_probe.get("width"), source_probe.get("height")
-    if not isinstance(source_width, int) or not isinstance(source_height, int):
+    if (
+        not isinstance(source_width, int)
+        or not isinstance(source_height, int)
+        or source_width <= 0
+        or source_height <= 0
+    ):
         raise TypeError("The original motion video has invalid dimensions.")
     source_frames = len(source_probe["frames"])
     source_duration = source_probe["duration_seconds"]
@@ -463,7 +468,7 @@ def _convert_to_webp(
                     expected_timestamps=source_timestamps,
                     expected_alpha=source_has_alpha,
                 )
-            except (RuntimeError, subprocess.CalledProcessError, OSError) as error:
+            except (RuntimeError, TypeError, ValueError, subprocess.CalledProcessError, OSError) as error:
                 last_error = error
                 candidate.unlink(missing_ok=True)
                 continue
