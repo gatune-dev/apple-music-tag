@@ -5,8 +5,6 @@ from apit.gui_runtime import (
     configure_tcl_tk_environment,
 )
 
-
-
 def test_frozen_app_uses_runtime_data_beside_executable(tmp_path):
     environment = {}
     executable = tmp_path / "NovaTag.exe"
@@ -17,8 +15,6 @@ def test_frozen_app_uses_runtime_data_beside_executable(tmp_path):
     assert result == expected
     assert environment["APIT_DATA_DIR"] == str(expected)
 
-
-
 def test_portable_data_directory_preserves_explicit_override(tmp_path):
     custom = tmp_path / "custom-data"
     environment = {"APIT_DATA_DIR": str(custom)}
@@ -28,14 +24,10 @@ def test_portable_data_directory_preserves_explicit_override(tmp_path):
     assert result == custom
     assert environment["APIT_DATA_DIR"] == str(custom)
 
-
-
 def test_source_mode_does_not_change_data_directory():
     environment = {}
     assert configure_portable_data_directory(environ=environment, frozen=False) is None
     assert environment == {}
-
-
 
 def test_discovers_matching_tcl_and_tk_directories(tmp_path):
     tcl = tmp_path / "tcl" / "tcl8.6"
@@ -52,8 +44,6 @@ def test_discovers_matching_tcl_and_tk_directories(tmp_path):
         "TCL_LIBRARY": str(tcl),
         "TK_LIBRARY": str(tk),
     }
-
-
 
 def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
     extraction_root = tmp_path / "_MEI12345"
@@ -76,8 +66,6 @@ def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
         "TK_LIBRARY": str(tk),
     }
 
-
-
 def test_discovers_pyinstaller_separate_tcl_tk_data_roots(monkeypatch, tmp_path):
     extraction_root = tmp_path / "_MEI12345"
     tcl = extraction_root / "_tcl_data" / "tcl8.6"
@@ -97,8 +85,6 @@ def test_discovers_pyinstaller_separate_tcl_tk_data_roots(monkeypatch, tmp_path)
         "TK_LIBRARY": str(tk),
     }
 
-
-
 def test_keeps_valid_explicit_tcl_tk_paths(tmp_path):
     tcl = tmp_path / "custom-tcl"
     tk = tmp_path / "custom-tk"
@@ -112,8 +98,6 @@ def test_keeps_valid_explicit_tcl_tk_paths(tmp_path):
 
     assert environment["TCL_LIBRARY"] == str(tcl)
     assert environment["TK_LIBRARY"] == str(tk)
-
-
 
 def test_reports_actionable_error_when_tcl_tk_are_missing(tmp_path):
     try:
