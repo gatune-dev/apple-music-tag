@@ -136,24 +136,24 @@ def _wait_for_tracks_to_settle(
 
 
 def _settle_settings(environment: dict[str, str]) -> tuple[float, float, float, float]:
-    names_and_defaults = (
-        ("apit_lidarr_start_delay_seconds", DEFAULT_START_DELAY_SECONDS),
-        ("apit_lidarr_stable_seconds", DEFAULT_STABLE_SECONDS),
-        ("apit_lidarr_poll_interval_seconds", DEFAULT_POLL_INTERVAL_SECONDS),
-        ("apit_lidarr_stability_timeout_seconds", DEFAULT_STABILITY_TIMEOUT_SECONDS),
-    )
-    values = []
-    for name, default in names_and_defaults:
-        try:
-            value = float(environment.get(name, default))
-        except (TypeError, ValueError) as error:
-            raise ValueError(f"Invalid numeric Lidarr setting {name}.") from error
-        values.append(value)
-    if values[0] < 0 or any(value <= 0 for value in values[1:]):
-        raise ValueError(
-            "Lidarr settle settings must be positive; start delay may be zero."
+    """Keep the safety gate fixed at 15s/1s; only the maximum wait is configurable."""
+    try:
+        timeout = float(
+            environment.get(
+                "apit_lidarr_stability_timeout_seconds",
+                DEFAULT_STABILITY_TIMEOUT_SECONDS,
+            )
         )
-    return (values[0], values[1], values[2], values[3])
+    except (TypeError, ValueError) as error:
+        raise ValueError("Invalid numeric Lidarr stability timeout.") from error
+    if timeout <= 0:
+        raise ValueError("Lidarr stability timeout must be positive.")
+    return (
+        DEFAULT_START_DELAY_SECONDS,
+        DEFAULT_STABLE_SECONDS,
+        DEFAULT_POLL_INTERVAL_SECONDS,
+        timeout,
+    )
 
 
 def _test_runtime_access() -> None:
