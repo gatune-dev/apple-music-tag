@@ -21,7 +21,7 @@ The percentage reflects the complete requested product, not just code written. T
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
 | Lidarr integration engine | 75% | Event adapter, event parsing, file-settling gate, shared processing path and headless invocation are implemented. Actual Lidarr-triggered album processing under the configured service identity remains unvalidated. |
-| GUI-based Lidarr setup and management | 70% | Initial discovery, authenticated API connection test and managed script-path handoff are implemented. Home navigation and primary connection controls are now placed above the diagnostic log so they remain visible at normal window sizes. Guided setup, persistent secure configuration and complete registration/validation remain. |
+| GUI-based Lidarr setup and management | 72% | Initial discovery and authenticated API connection are verified on the user's Lidarr 3.1.6.5079 instance. The managed script path is now discoverable in both source and portable modes. API-supported Custom Script registration and service-context testing are the next implementation steps. |
 | Portable Windows packaging | 90% | One-folder portable build passed a real 20-track album test. The single-EXE bootstrap, extraction safeguards, Windows build workflow and CI smoke test have passed. Final consolidated build and clean-folder acceptance are deferred until Lidarr is stable. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
 
@@ -115,8 +115,8 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 
 1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
-3. Use the now-visible Lidarr Test connection button; verify the authenticated API response and record the detected version/instance.
-4. Continue setup and service-permission checks without manual source/config edits.
+3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
+4. Implement safe Custom Script registration through Lidarr's notification API, then use Lidarr's own script-test event to validate the batch launcher, service identity and RuntimeData write access.
 5. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 6. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
 7. Fix any concrete integration issues, then perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
