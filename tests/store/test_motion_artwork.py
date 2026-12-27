@@ -199,6 +199,7 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     assert probe["width"] == 640
     assert probe["height"] == 640
 
+
 def test_webp_container_requires_infinite_loop(tmp_path):
     path = tmp_path / "loop.webp"
     path.write_bytes(_valid_webp_loop_fixture())
