@@ -124,7 +124,7 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
             assert preflight_path.parent == script.parent
             assert preflight_path.name.startswith(".novatag-lidarr-registration-")
             assert preflight_path.suffix == ".bat"
-            assert preflight_path.read_text(encoding="ascii").endswith("exit /b 0\\r\\n")
+            assert preflight_path.read_text(encoding="ascii").endswith("exit /b 0\r\n")
             assert payload["fields"][1]["value"] == ""
             assert payload["onReleaseImport"] is True
             assert payload["onUpgrade"] is True
