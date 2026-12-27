@@ -267,25 +267,44 @@ def ensure_lidarr_custom_script(
         notification_id = existing.get("id")
         if not isinstance(notification_id, int):
             return LidarrScriptSetupResult(False, "The existing managed Lidarr entry has no valid ID.")
-        saved = _api_request(
+        resource["enable"] = True
+        _api_request(
             connection,
             "PUT",
-            f"/api/v1/notification/{notification_id}",
+            f"/api/v1/notification/{notification_id}?forceSave=true",
             payload=resource,
             opener=opener,
         )
+        saved_id = notification_id
         created = False
     else:
+        # Lidarr's POST endpoint always tests enabled providers, even when forceSave=true.
+        # Create it disabled first, then enable it with PUT + forceSave=true, which skips
+        # the automatic test. The explicit Test endpoint runs only after registration exists.
+        resource["enable"] = False
         saved = _api_request(
             connection,
             "POST",
-            "/api/v1/notification?forceSave=false",
+            "/api/v1/notification?forceSave=true",
+            payload=resource,
+            opener=opener,
+        )
+        saved_id = saved.get("id") if isinstance(saved, dict) else None
+        if not isinstance(saved_id, int):
+            return LidarrScriptSetupResult(
+                False, "Lidarr did not confirm the initial Custom Script registration."
+            )
+        resource["id"] = saved_id
+        resource["enable"] = True
+        _api_request(
+            connection,
+            "PUT",
+            f"/api/v1/notification/{saved_id}?forceSave=true",
             payload=resource,
             opener=opener,
         )
         created = True
 
-    saved_id = saved.get("id") if isinstance(saved, dict) else None
     if not isinstance(saved_id, int):
         return LidarrScriptSetupResult(
             False, "Lidarr did not confirm the saved Custom Script registration."

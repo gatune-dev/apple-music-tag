@@ -117,13 +117,18 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
             return Response(schema)
         if request.full_url.endswith("/api/v1/notification"):
             return Response([])
-        if request.full_url.endswith("/api/v1/notification?forceSave=false"):
+        if request.full_url.endswith("/api/v1/notification?forceSave=true"):
             payload = json.loads(request.data.decode("utf-8"))
             assert payload["name"] == "Nova Tag (managed)"
             assert payload["fields"][0]["value"] == str(script.resolve())
             assert payload["fields"][1]["value"] == ""
             assert payload["onReleaseImport"] is True
             assert payload["onUpgrade"] is True
+            assert payload["enable"] is False
+            return Response({**payload, "id": 42})
+        if request.full_url.endswith("/api/v1/notification/42?forceSave=true"):
+            payload = json.loads(request.data.decode("utf-8"))
+            assert payload["enable"] is True
             return Response({**payload, "id": 42})
         raise AssertionError(request.full_url)
 
@@ -133,7 +138,7 @@ def test_ensure_lidarr_custom_script_creates_managed_release_and_upgrade_entry(t
     assert result.success is True
     assert result.created is True
     assert result.notification_id == 42
-    assert len(captured) == 3
+    assert len(captured) == 4
 
 
 def test_ensure_lidarr_custom_script_updates_only_its_managed_entry(tmp_path):
@@ -178,10 +183,11 @@ def test_ensure_lidarr_custom_script_updates_only_its_managed_entry(tmp_path):
             return Response([template])
         if request.full_url.endswith("/notification"):
             return Response([existing])
-        if request.full_url.endswith("/notification/17"):
+        if request.full_url.endswith("/notification/17?forceSave=true"):
             payload = json.loads(request.data.decode("utf-8"))
             assert payload["id"] == 17
             assert payload["fields"][0]["value"] == str(script.resolve())
+            assert payload["enable"] is True
             return Response({**payload, "id": 17})
         raise AssertionError(request.full_url)
 
