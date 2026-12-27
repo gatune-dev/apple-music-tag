@@ -14,9 +14,9 @@ from apit.commands.review import review_album
 from apit.store.processing_state import ProcessingStateStore
 
 
-DEFAULT_START_DELAY_SECONDS = 60.0
-DEFAULT_STABLE_SECONDS = 30.0
-DEFAULT_POLL_INTERVAL_SECONDS = 5.0
+DEFAULT_START_DELAY_SECONDS = 0.0
+DEFAULT_STABLE_SECONDS = 15.0
+DEFAULT_POLL_INTERVAL_SECONDS = 1.0
 DEFAULT_STABILITY_TIMEOUT_SECONDS = 900.0
 
 
@@ -53,7 +53,7 @@ def _album_folder_from_event(environment: dict[str, str]) -> Path:
 
 
 def _track_snapshot(paths: list[Path]) -> tuple[tuple[str, int, int, int], ...]:
-    """Return file identity, size and timestamps used to detect ongoing tag writes."""
+    """Return file identity, size and timestamps used to detect ongoing album writes."""
     snapshot = []
     for path in paths:
         stat = path.stat()
@@ -63,9 +63,24 @@ def _track_snapshot(paths: list[Path]) -> tuple[tuple[str, int, int, int], ...]:
     return tuple(sorted(snapshot))
 
 
+def _album_file_snapshot(folder: Path) -> tuple[tuple[str, int, int, int], ...]:
+    """Snapshot every regular file in the album folder, including nested disc folders."""
+    snapshot = []
+    for path in sorted(folder.rglob("*")):
+        if path.is_file():
+            stat = path.stat()
+            snapshot.append(
+                (str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            )
+    if not snapshot:
+        raise ValueError(f"No files were found in the imported album folder: {folder}")
+    return tuple(snapshot)
+
+
 def _wait_for_tracks_to_settle(
     paths: list[Path],
     *,
+    album_folder: Path | None = None,
     start_delay: float = DEFAULT_START_DELAY_SECONDS,
     stable_seconds: float = DEFAULT_STABLE_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
@@ -74,7 +89,7 @@ def _wait_for_tracks_to_settle(
     sleep=time.sleep,
     output_fn=print,
 ) -> None:
-    """Wait through a grace period, then require every imported track to stay unchanged."""
+    """Poll every album file and require 15 uninterrupted seconds without any change."""
     if start_delay < 0 or stable_seconds <= 0 or poll_interval <= 0 or timeout <= 0:
         raise ValueError(
             "Lidarr settle timing values must be positive (delay may be zero)."
@@ -87,29 +102,37 @@ def _wait_for_tracks_to_settle(
     if monotonic() >= deadline:
         raise TimeoutError("Timed out during the initial Lidarr metadata-settle delay.")
 
-    previous = _track_snapshot(paths)
+    folder = album_folder or paths[0].parent
+    previous = _album_file_snapshot(folder)
     stable_since = monotonic()
     output_fn(
-        f"Checking {len(paths)} imported track(s) for {stable_seconds:g}s of uninterrupted file stability..."
+        f"Monitoring all {len(previous)} album file(s), including nested folders, every {poll_interval:g}s; "
+        f"processing requires {stable_seconds:g}s with no changes."
     )
     while True:
         now = monotonic()
         if now - stable_since >= stable_seconds:
-            output_fn("Imported tracks are stable; Nova Tag processing may begin.")
-            return
+            # Take one final full snapshot immediately before allowing processing.
+            current = _album_file_snapshot(folder)
+            if current == previous:
+                output_fn("All album files remained unchanged for 15 seconds; Nova Tag processing may begin.")
+                return
+            previous = current
+            stable_since = now
+            output_fn("An album file changed at the stability check; restarting the 15-second timer.")
         remaining = deadline - now
         if remaining <= 0:
             raise TimeoutError(
-                f"Imported tracks did not remain stable for {stable_seconds:g}s "
-                f"within the {timeout:g}s timeout. No metadata changes were made by Nova Tag."
+                f"Album files did not remain unchanged for {stable_seconds:g}s "
+                f"within the {timeout:g}s timeout. No Nova Tag metadata changes were made."
             )
         sleep(min(poll_interval, remaining))
-        current = _track_snapshot(paths)
+        current = _album_file_snapshot(folder)
         now = monotonic()
         if current != previous:
             previous = current
             stable_since = now
-            output_fn("Lidarr track files changed; restarting the stability timer.")
+            output_fn("An album file was added, removed or modified; restarting the 15-second stability timer.")
 
 
 def _settle_settings(environment: dict[str, str]) -> tuple[float, float, float, float]:
@@ -173,6 +196,7 @@ def main(environment: dict[str, str] | None = None) -> int:
             tracks,
             start_delay=start_delay,
             stable_seconds=stable_seconds,
+            album_folder=folder,
             poll_interval=poll_interval,
             timeout=timeout,
             output_fn=print,
