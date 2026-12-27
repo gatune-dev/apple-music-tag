@@ -66,11 +66,12 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - User-confirmed Remove integration action. It finds and deletes only the exact `Nova Tag (managed)` Custom Script entry; other Lidarr notifications and music files are untouched.
 - MusicBrainz readiness gate: checks every imported audio file for MusicBrainz Album/Release ID and Track ID tags. Once all tracks are tagged, snapshots every regular album file recursively and requires 3 uninterrupted seconds without additions, removals or modifications; any change restarts the quiet period. Missing tags or a timeout safely prevent processing.
 - Separate Lidarr diagnostic log with timestamps and Copy log action.
+- The batch launcher now appends its complete Python stdout/stderr and exit code to `Lidarr-Custom-Script.log` beside the script. The Test event reports the runtime path and records the exception type plus traceback, without exposing API keys or other secrets.
 - Manual album window diagnostic log with timestamps and Copy log action.
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
-- Validate API-managed registration, safe removal and Lidarr's service-context script test on the user's actual installation.
+- Pull and launch the updated source, then inspect the new `Lidarr-Custom-Script.log` after the service-context test; validate API-managed registration, safe removal and script execution on the user's actual installation.
 - Confirm MusicBrainz ID detection on every track and the 3-second post-tag quiet period on a disposable copy, including changes to a track and a non-audio album file.
 - Confirm whether the service identity can read the staging folders and share the required Nova Tag processing state safely.
 - Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
@@ -120,7 +121,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
-4. Pull the latest setup update. Test connection, use Install and test integration, then verify the new Remove integration action is available. The removal action requires confirmation and deletes only Nova Tag's managed entry.
+4. Pull the latest diagnostic update and launch the GUI. After confirming the new batch log is present, retry Install and test integration once; if it fails, copy both the GUI Lidarr log and the contents of `Lidarr-Custom-Script.log`. Do not run an album test yet.
 5. Confirm the service-context test and MusicBrainz-tag verification plus 3-second album-wide quiet period before inviting a disposable album test.
 6. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 7. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
@@ -131,7 +132,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 - Previous Python unit/integration matrix and Windows portable build/startup smoke test passed on the feature implementation.
 - Real Windows album processing passed for a copied 20-track album.
 - Animated WebP Windows playback and output validation passed; user confirms the feature now works fully.
-- Focused unit tests have been added for managed Custom Script creation, update-without-duplicates and Lidarr's test endpoint. They have not yet been run in the user's local Windows environment.
+- The user previously ran the focused Lidarr integration suite successfully (12 passed). A new regression test now checks that runtime permission failures include the exception and traceback; this addition has not yet been run locally.
 - No new CI run is required for this status update or branch promotion. Prefer focused local validation and avoid unnecessary GitHub Actions runs or artifact downloads.
 
 ## Product and safety requirements

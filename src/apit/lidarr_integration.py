@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import traceback
 
 from apit.command_result import CommandResult
 from apit.commands.review import review_album
@@ -209,13 +210,19 @@ def main(environment: dict[str, str] | None = None) -> int:
     environment = _normalise_environment(source_environment)
     event = environment.get("lidarr_eventtype", "").casefold()
     if event == "test":
+        from apit.store.dependencies import app_data_directory
+
+        directory = app_data_directory()
+        print(f"Starting Nova Tag Lidarr test; runtime directory: {directory}")
         try:
             _test_runtime_access()
-        except OSError as error:
+        except Exception as error:
             print(
-                f"Nova Tagger runtime directory is not writable: {error}",
+                f"Nova Tagger runtime access test failed "
+                f"({type(error).__name__}): {error}",
                 file=sys.stderr,
             )
+            traceback.print_exc(file=sys.stderr)
             return 1
         print("Apit - Nova Tagger Lidarr script test succeeded.")
         return 0

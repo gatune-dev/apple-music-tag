@@ -47,6 +47,23 @@ def test_lidarr_test_event_checks_runtime_write_access(monkeypatch, tmp_path):
     assert lidarr_integration.main({"lidarr_eventtype": "Test"}) == 0
 
 
+
+def test_lidarr_test_event_logs_runtime_permission_failure(monkeypatch, tmp_path, capsys):
+    def fail_runtime_access():
+        raise PermissionError("access denied to runtime directory")
+
+    monkeypatch.setattr(
+        lidarr_integration,
+        "_test_runtime_access",
+        fail_runtime_access,
+    )
+
+    assert lidarr_integration.main({"lidarr_eventtype": "Test"}) == 1
+    captured = capsys.readouterr()
+    assert "PermissionError" in captured.err
+    assert "access denied to runtime directory" in captured.err
+    assert "Traceback" in captured.err
+
 def test_windows_uppercase_environment_keys_are_recognized(monkeypatch):
     monkeypatch.setattr(
         lidarr_integration.os,
