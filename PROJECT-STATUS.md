@@ -26,10 +26,11 @@ The estimate reflects implementation maturity across the complete requested prod
 
 ## Current milestone
 
-**Portable Windows build and animated-artwork size-control implementation are in place on the current feature branch.** The current branch's CI has passed:
+**Portable Windows build and animated-artwork size-control implementation are in place on the current feature branch.** The latest feature-branch commit (`4ea799cb`) passed:
 - Prek checks.
 - Unit and integration test suites on Python 3.12, 3.13, 3.14 and 3.15, including real FFmpeg animated-WebP encoder integration tests for square and non-square output.
 - Windows one-folder portable build, including bundled FFmpeg/FFprobe and a GUI startup smoke test.
+- Git-ignore validation changes for local-only preview and safe-copy folders.
 
 A Windows portable artifact is available from the successful CI run for a limited time. It is a CI build, not yet a release candidate. The artifact still needs clean-PC acceptance.
 
@@ -71,7 +72,7 @@ Estimates are engineering time, not elapsed calendar time. They may change when 
 
 ## Next objective
 
-1. Deliver the verified feature-branch improvements into the existing Windows project folder without replacing its Git metadata or creating a second long-lived working copy.
+1. Complete a safe in-place transition of the existing Windows project folder to the new public repository, preserving the prior Git history locally and keeping temporary copies inside ignored Local-Only folders.
 2. Run the portable build and animated-artwork acceptance test on Windows with a real Apple Motion asset. Keep live-library writes disabled.
 3. Prioritise independent metadata round-trip verification before enabling any unattended processing.
 4. Continue with GUI-based Lidarr setup and controlled staging validation.
