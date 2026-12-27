@@ -14,6 +14,8 @@ Nova Tag is a Windows desktop application for reviewing and applying Apple Music
 - Album discovery and Apple Music catalogue matching are implemented.
 - MP3 and MP4/M4A metadata reading and writing are implemented.
 - Structured metadata handling, artwork retrieval, and animated artwork processing are present.
+- The animated WebP size-control work is implemented on the current feature branch: lossy quality-80 first pass, progressive compression/quality/resolution retries, a hard 20 MiB limit, and validation of WebP canvas, frame count, per-frame timing, infinite looping, transparency, and RIFF structure.
+- Automated coverage includes retry and cleanup behaviour, the 640 px short-edge floor, preservation of previous output and original MP4, and a real FFmpeg encoder integration test.
 - MusicBrainz enrichment and Lidarr integration are implemented.
 - Review/approval state and processing-state persistence are present.
 - Automated unit and integration test suites are included.
@@ -23,10 +25,10 @@ These are implementation statements, not a claim that every feature has passed e
 
 ## Validation still required
 
-- Re-run the complete quality and test workflow on this public repository.
+- Keep the complete quality and test workflow green as changes continue.
 - Verify metadata writes independently against real serialized MP3 and MP4/M4A files.
-- Complete controlled Windows acceptance testing for the standalone GUI workflow.
-- Validate animated WebP output for size, animation, timing, looping, transparency, and failure handling.
+- Complete controlled Windows acceptance testing for the standalone GUI workflow and Lidarr integration.
+- Complete Windows acceptance testing of animated WebP using the final bundled FFmpeg/FFprobe build, including real Apple Motion artwork and oversized/failure cases.
 - Validate Lidarr event handling, process identity, permissions, runtime availability, and metadata-settling behaviour in a controlled staging environment.
 - Complete portable packaging so end users do not need to install Python or development tools.
 - Perform final release-readiness and privacy checks.
