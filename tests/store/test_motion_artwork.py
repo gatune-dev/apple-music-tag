@@ -200,6 +200,45 @@ def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path
     assert list(tmp_path.glob(".webp-attempt-*")) == []
 
 
+def test_oversized_retries_never_replace_previous_artwork(monkeypatch, tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    target.write_bytes(b"previous valid artwork")
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1024,
+            "height": 1024,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"oversized candidate")
+
+    def reject_candidate(path, **kwargs):
+        if path.stat().st_size > 8:
+            raise RuntimeError("oversized")
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", reject_candidate)
+
+    with pytest.raises(RuntimeError, match="20 MB"):
+        motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    assert len(commands) == len(motion_artwork._conversion_attempts(1024, 1024))
+    assert target.read_bytes() == b"previous valid artwork"
+    assert list(tmp_path.glob(".webp-attempt-*")) == []
+
+
 def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=False):
     flags = 0x02 | (0x10 if alpha else 0)
     vp8x = (
