@@ -469,13 +469,13 @@ def main() -> None:
     lidarr_script_path = (
         Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
         if getattr(sys, "frozen", False)
-        else None
+        else Path(__file__).resolve().parents[2] / "Lidarr Custom Script.bat"
     )
     lidarr_script_text = tk.StringVar(
         value=(
             str(lidarr_script_path)
             if lidarr_script_path is not None and lidarr_script_path.is_file()
-            else "Available after building the portable application."
+            else "Integration script not found beside the application."
         )
     )
     ttk.Label(
