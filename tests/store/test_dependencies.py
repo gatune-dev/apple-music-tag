@@ -67,6 +67,7 @@ def test_bundled_executable_precedes_user_managed_and_path(monkeypatch, tmp_path
     monkeypatch.setattr(deps.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
     assert deps.resolve_executable("ffmpeg") == str(bundled_exe)
 
+
 def test_managed_executable_precedes_path(monkeypatch, tmp_path):
     bin_dir = tmp_path / "ffmpeg" / "bin"
     bin_dir.mkdir(parents=True)
