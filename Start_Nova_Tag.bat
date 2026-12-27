@@ -6,31 +6,23 @@ title Nova Tag
 rem Always run from the folder containing this batch file.
 pushd "%~dp0"
 
-set "UV=%APPDATA%\Python\Python313\Scripts\uv.exe"
-set "PYTHON=%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
-
-if not exist "%UV%" (
-    echo ERROR: uv.exe was not found:
-    echo "%UV%"
-    echo.
-    pause
-    popd
-    exit /b 1
-)
+set "PYTHON=%~dp0.venv\Scripts\python.exe"
 
 if not exist "%PYTHON%" (
-    echo ERROR: Python 3.13 was not found:
+    echo ERROR: Nova Tag's project virtual environment was not found.
+    echo Expected:
     echo "%PYTHON%"
     echo.
+    echo Pull the latest project files and make sure the existing .venv is present.
     pause
     popd
     exit /b 1
 )
 
-echo Starting Nova Tag with Python 3.13...
+echo Starting Nova Tag from the project virtual environment...
 echo.
 
-"%UV%" run --python "%PYTHON%" --locked python -c "from apit.gui import main; main()"
+"%PYTHON%" -m apit.gui
 
 if errorlevel 1 (
     echo.
