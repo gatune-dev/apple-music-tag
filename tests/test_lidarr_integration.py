@@ -71,7 +71,7 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
         calls.append(("wait", paths, kwargs))
 
     monkeypatch.setattr(lidarr_integration, "review_album", fake_review)
-    monkeypatch.setattr(lidarr_integration, "_wait_for_tracks_to_settle", fake_wait)
+    monkeypatch.setattr(lidarr_integration, "_wait_for_musicbrainz_tags", fake_wait)
 
     result = lidarr_integration.main(
         {
@@ -84,7 +84,7 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
     assert calls[0][0] == "wait"
     assert calls[0][1] == [track]
     assert calls[0][2]["start_delay"] == 0.0
-    assert calls[0][2]["stable_seconds"] == 15.0
+    assert calls[0][2]["quiet_seconds"] == 3.0
     assert calls[0][2]["poll_interval"] == 1.0
     assert calls[0][2]["album_folder"] == tmp_path
     assert calls[1][0] == "review"
@@ -116,7 +116,7 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
     assert result == 3
 
 
-def test_stability_timer_restarts_when_any_album_file_changes(monkeypatch, tmp_path):
+def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, tmp_path):
     track = tmp_path / "01 - One.m4a"
     artwork = tmp_path / "cover.jpg"
     track.touch()
@@ -184,10 +184,54 @@ def test_runtime_access_creates_and_removes_write_probe(monkeypatch, tmp_path):
 
 
 
-def test_lidarr_stability_gate_is_fixed_at_15_seconds_and_one_second_polls():
+def test_lidarr_gate_uses_three_second_quiet_period_and_one_second_polls():
     assert lidarr_integration._settle_settings(
         {
-            "apit_lidarr_stable_seconds": "2",
+            "apit_lidarr_quiet_seconds": "2",
             "apit_lidarr_poll_interval_seconds": "10",
         }
-    ) == (0.0, 15.0, 1.0, 900.0)
+    ) == (0.0, 3.0, 1.0, 900.0)
+
+
+
+def test_musicbrainz_gate_requires_all_tracks_to_have_album_and_track_ids(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import mutagen
+
+    first = tmp_path / "01 - One.m4a"
+    second = tmp_path / "02 - Two.m4a"
+    first.touch()
+    second.touch()
+    tagged = {
+        str(first): {"MusicBrainz Album Id": ["album"], "MusicBrainz Track Id": ["track-1"]},
+        str(second): {"MusicBrainz Album Id": ["album"]},
+    }
+    monkeypatch.setattr(
+        mutagen, "File",
+        lambda path: SimpleNamespace(tags=tagged[str(path)]),
+    )
+
+    ready, missing = lidarr_integration._musicbrainz_tag_status([first, second])
+
+    assert ready is False
+    assert missing == [second.name]
+
+
+def test_musicbrainz_gate_accepts_all_tracks_with_both_ids(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import mutagen
+
+    tracks = [tmp_path / "01.m4a", tmp_path / "02.m4a"]
+    tagged = {
+        str(path): {
+            "MusicBrainz Album Id": ["album"],
+            "MusicBrainz Track Id": [f"track-{index}"],
+        }
+        for index, path in enumerate(tracks)
+    }
+    monkeypatch.setattr(
+        mutagen, "File",
+        lambda path: SimpleNamespace(tags=tagged[str(path)]),
+    )
+
+    assert lidarr_integration._musicbrainz_tag_status(tracks) == (True, [])
