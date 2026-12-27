@@ -6,7 +6,7 @@ from io import BytesIO
 from apit.lidarr_connection import (
     LidarrConnection,
     discover_lidarr,
-    test_lidarr_connection,
+    check_lidarr_connection,
 )
 
 
@@ -55,7 +55,7 @@ def test_lidarr_connection_test_sends_api_key_and_parses_status():
         return Response()
 
     connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
-    result = test_lidarr_connection(connection, opener=opener)
+    result = check_lidarr_connection(connection, opener=opener)
 
     assert result.success is True
     assert result.version == "2.7.1"
