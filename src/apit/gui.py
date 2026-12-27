@@ -8,6 +8,7 @@ import queue
 import sys
 import threading
 import traceback
+from datetime import datetime
 from pathlib import Path
 
 
@@ -384,6 +385,48 @@ def main() -> None:
     ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
     ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 4))
     ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 12))
+    ttk.Label(lidarr_frame, text="Connection and integration log").pack(anchor="w", pady=(8, 4))
+    lidarr_log_frame = ttk.Frame(lidarr_frame)
+    lidarr_log_frame.pack(fill="both", expand=True, pady=(0, 8))
+    lidarr_log = tk.Text(
+        lidarr_log_frame,
+        wrap="word",
+        state="disabled",
+        height=12,
+        background="#17191c",
+        foreground="#e8eaed",
+        insertbackground="#e8eaed",
+        selectbackground="#3c526f",
+        relief="flat",
+        padx=8,
+        pady=8,
+    )
+    lidarr_log.pack(side="left", fill="both", expand=True)
+    lidarr_log_scrollbar = ttk.Scrollbar(
+        lidarr_log_frame, orient="vertical", command=lidarr_log.yview
+    )
+    lidarr_log.configure(yscrollcommand=lidarr_log_scrollbar.set)
+    lidarr_log_scrollbar.pack(side="right", fill="y")
+
+    def append_lidarr_log(message: str) -> None:
+        timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        lidarr_log.configure(state="normal")
+        lidarr_log.insert("end", f"[{timestamp}] {message}\\n")
+        lidarr_log.see("end")
+        lidarr_log.configure(state="disabled")
+
+    def copy_lidarr_log() -> None:
+        content = lidarr_log.get("1.0", "end-1c")
+        root.clipboard_clear()
+        root.clipboard_append(content)
+        lidarr_status.set("Lidarr log copied to the clipboard.")
+
+    lidarr_log_actions = ttk.Frame(lidarr_frame)
+    lidarr_log_actions.pack(fill="x", pady=(0, 8))
+    ttk.Button(
+        lidarr_log_actions, text="Copy log", command=copy_lidarr_log
+    ).pack(side="left")
+
     ttk.Label(lidarr_frame, text="Integration script").pack(anchor="w")
     lidarr_script_path = (
         Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
@@ -440,6 +483,7 @@ def main() -> None:
         view.pack(fill="both", expand=True)
 
     def refresh_lidarr() -> None:
+        append_lidarr_log("Starting Lidarr configuration discovery.")
         connection = discover_lidarr()
         active_lidarr["connection"] = connection
         lidarr_version.set("")
@@ -449,12 +493,22 @@ def main() -> None:
             )
             lidarr_status.set("Not connected.")
             lidarr_test_button.configure(state="disabled")
+            append_lidarr_log(
+                "No supported local Lidarr configuration was found. "
+                "Checked standard ProgramData and LocalAppData locations. "
+                "No API key or connection details were available."
+            )
         else:
             lidarr_address.set(
                 f"Found configuration: {connection.config_path}\\nAddress: {connection.base_url}"
             )
             lidarr_status.set("Configuration found. Ready to test the connection.")
             lidarr_test_button.configure(state="normal")
+            append_lidarr_log(f"Configuration found: {connection.config_path}")
+            append_lidarr_log(f"Detected Lidarr address: {connection.base_url}")
+            append_lidarr_log(
+                "API key: loaded from the local configuration file; value is intentionally hidden."
+            )
 
     def start_lidarr_test() -> None:
         connection = active_lidarr["connection"]
@@ -465,10 +519,20 @@ def main() -> None:
             return
         lidarr_test_button.configure(state="disabled")
         lidarr_status.set("Testing connection…")
+        append_lidarr_log("Starting authenticated Lidarr connection test.")
+        append_lidarr_log(
+            f"Request: GET {connection.base_url.rstrip('/')}/api/v1/system/status"
+        )
+        append_lidarr_log("Authentication: X-Api-Key header (secret value not logged).")
 
         def worker() -> None:
-            result = check_lidarr_connection(connection)
-            events.put(("lidarr_tested", result))
+            try:
+                result = check_lidarr_connection(connection)
+            except Exception:
+                result = None
+                events.put(("lidarr_test_error", traceback.format_exc()))
+            else:
+                events.put(("lidarr_tested", result))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -498,13 +562,23 @@ def main() -> None:
                     result = event[1]
                     lidarr_test_button.configure(state="normal")
                     lidarr_status.set(result.message)
+                    append_lidarr_log(f"Connection test result: {'SUCCESS' if result.success else 'FAILED'}.")
+                    append_lidarr_log(f"Result: {result.message}")
                     if result.success:
                         details = f"Lidarr version {result.version}"
+                        append_lidarr_log(f"Detected Lidarr version: {result.version}")
                         if result.instance_name:
                             details += f" — {result.instance_name}"
+                            append_lidarr_log(f"Lidarr instance name: {result.instance_name}")
                         lidarr_version.set(details)
                     else:
                         lidarr_version.set("")
+                    append_lidarr_log("Connection test finished.")
+                elif event[0] == "lidarr_test_error":
+                    lidarr_test_button.configure(state="normal")
+                    lidarr_status.set("The connection test encountered an unexpected error. See the log.")
+                    append_lidarr_log("Connection test failed with an unexpected exception.")
+                    append_lidarr_log(event[1])
                 elif event[0] == "finished":
                     result, error, was_preview = event[1:]
                     progress_bar.stop()
