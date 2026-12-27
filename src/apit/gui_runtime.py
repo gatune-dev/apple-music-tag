@@ -25,6 +25,8 @@ def configure_portable_data_directory(
     )
     environment.setdefault("APIT_DATA_DIR", str(data_directory))
     return Path(environment["APIT_DATA_DIR"]).expanduser()
+
+
 def configure_tcl_tk_environment(
     *,
     base_prefix: str | Path | None = None,
