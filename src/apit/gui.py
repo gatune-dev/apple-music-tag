@@ -188,6 +188,7 @@ def main(*, wake_on_start: bool = False) -> None:
         order_imports_fifo,
     )
     from apit.lidarr_scheduler import (
+        default_lidarr_script_path,
         prepare_lidarr_custom_script,
         install_lidarr_wake_task,
         remove_lidarr_wake_task,
@@ -491,11 +492,7 @@ def main(*, wake_on_start: bool = False) -> None:
         if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parents[2] / "Lidarr Custom Script.bat"
     )
-    lidarr_script_path = (
-        Path(sys.executable).resolve().parent.parent / "NovaTagLidarr" / "LidarrCustomScript.bat"
-        if getattr(sys, "frozen", False)
-        else Path(__file__).resolve().parents[2].parent / "NovaTagLidarr" / "LidarrCustomScript.bat"
-    )
+    lidarr_script_path = default_lidarr_script_path()
     lidarr_primary_actions = ttk.Frame(lidarr_frame)
     lidarr_primary_actions.pack(fill="x", pady=(2, 8))
     lidarr_test_button = ttk.Button(lidarr_primary_actions, text="Test connection")
