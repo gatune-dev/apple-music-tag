@@ -159,6 +159,7 @@ def main() -> None:
     from apit.file_types import file_types
     from apit.store.album_search import CandidateScore
     from apit.store.processing_state import ProcessingStateStore
+    from apit.lidarr_connection import discover_lidarr, test_lidarr_connection
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
@@ -230,7 +231,14 @@ def main() -> None:
     running = False
 
     frame = ttk.Frame(root, padding=12)
-    frame.pack(fill="both", expand=True)
+    navigation = ttk.Frame(frame)
+    navigation.pack(fill="x", pady=(0, 12))
+    ttk.Button(navigation, text="Home", command=lambda: show_view(home_frame)).pack(side="left")
+    ttk.Button(
+        navigation,
+        text="Lidarr integration",
+        command=lambda: (show_view(lidarr_frame), refresh_lidarr()),
+    ).pack(side="left", padx=(8, 0))
     ttk.Label(frame, text="Album folder").pack(anchor="w")
     folder_row = ttk.Frame(frame)
     folder_row.pack(fill="x", pady=(4, 10))
@@ -337,6 +345,98 @@ def main() -> None:
     preview_button.configure(command=lambda: start(preview_only=True))
     process_button.configure(command=lambda: start(preview_only=False))
 
+    # The home screen makes the two supported operating modes explicit.
+    home_frame = ttk.Frame(root, padding=28)
+    ttk.Label(home_frame, text="Nova Tag", font=("Segoe UI", 22, "bold")).pack(anchor="w")
+    ttk.Label(
+        home_frame,
+        text="Choose how you want to use Nova Tag.",
+        font=("Segoe UI", 11),
+    ).pack(anchor="w", pady=(4, 24))
+    ttk.Button(
+        home_frame,
+        text="Manual album tagging",
+        command=lambda: show_view(frame),
+    ).pack(fill="x", ipady=14, pady=(0, 12))
+    ttk.Button(
+        home_frame,
+        text="Lidarr integration",
+        command=lambda: (show_view(lidarr_frame), refresh_lidarr()),
+    ).pack(fill="x", ipady=14)
+    ttk.Label(
+        home_frame,
+        text="Process individual albums yourself, or connect Lidarr for post-import automation.",
+        wraplength=560,
+    ).pack(anchor="w", pady=(18, 0))
+
+    lidarr_frame = ttk.Frame(root, padding=24)
+    ttk.Label(lidarr_frame, text="Lidarr integration", font=("Segoe UI", 18, "bold")).pack(anchor="w")
+    ttk.Label(
+        lidarr_frame,
+        text="Nova Tag can look for a local Lidarr installation and test its API connection.",
+        wraplength=650,
+    ).pack(anchor="w", pady=(8, 18))
+    lidarr_status = tk.StringVar(value="Not checked yet.")
+    lidarr_address = tk.StringVar(value="No Lidarr instance detected.")
+    lidarr_version = tk.StringVar(value="")
+    ttk.Label(lidarr_frame, text="Discovery").pack(anchor="w")
+    ttk.Label(lidarr_frame, textvariable=lidarr_address, wraplength=650).pack(anchor="w", pady=(4, 12))
+    ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
+    ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 4))
+    ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 12))
+    lidarr_test_button = ttk.Button(lidarr_frame, text="Test connection")
+    lidarr_test_button.pack(anchor="w")
+    ttk.Button(lidarr_frame, text="Detect Lidarr again", command=lambda: refresh_lidarr()).pack(anchor="w", pady=(8, 18))
+    ttk.Button(lidarr_frame, text="Back to home", command=lambda: show_view(home_frame)).pack(anchor="w")
+    ttk.Label(
+        lidarr_frame,
+        text="Connection testing is the first setup step. Script installation, service permissions and automation controls are still being built.",
+        wraplength=650,
+    ).pack(anchor="w", pady=(22, 0))
+
+    active_lidarr = {"connection": None}
+
+    def show_view(view) -> None:
+        for page in (home_frame, frame, lidarr_frame):
+            page.pack_forget()
+        view.pack(fill="both", expand=True)
+
+    def refresh_lidarr() -> None:
+        connection = discover_lidarr()
+        active_lidarr["connection"] = connection
+        lidarr_version.set("")
+        if connection is None:
+            lidarr_address.set(
+                "No standard local Lidarr configuration was found. Make sure Lidarr is installed on this PC."
+            )
+            lidarr_status.set("Not connected.")
+            lidarr_test_button.configure(state="disabled")
+        else:
+            lidarr_address.set(
+                f"Found configuration: {connection.config_path}\\nAddress: {connection.base_url}"
+            )
+            lidarr_status.set("Configuration found. Ready to test the connection.")
+            lidarr_test_button.configure(state="normal")
+
+    def start_lidarr_test() -> None:
+        connection = active_lidarr["connection"]
+        if connection is None:
+            refresh_lidarr()
+            connection = active_lidarr["connection"]
+        if connection is None:
+            return
+        lidarr_test_button.configure(state="disabled")
+        lidarr_status.set("Testing connection…")
+
+        def worker() -> None:
+            result = test_lidarr_connection(connection)
+            events.put(("lidarr_tested", result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    lidarr_test_button.configure(command=start_lidarr_test)
+    show_view(home_frame)
+
     def poll() -> None:
         nonlocal running
         try:
@@ -356,6 +456,17 @@ def main() -> None:
                     if not progress_bar.winfo_ismapped():
                         progress_bar.pack(side="right", padx=(8, 0))
                         progress_bar.start(12)
+                elif event[0] == "lidarr_tested":
+                    result = event[1]
+                    lidarr_test_button.configure(state="normal")
+                    lidarr_status.set(result.message)
+                    if result.success:
+                        details = f"Lidarr version {result.version}"
+                        if result.instance_name:
+                            details += f" — {result.instance_name}"
+                        lidarr_version.set(details)
+                    else:
+                        lidarr_version.set("")
                 elif event[0] == "finished":
                     result, error, was_preview = event[1:]
                     progress_bar.stop()
