@@ -38,7 +38,7 @@ def prepare_lidarr_custom_script(
     import shutil
     shutil.copyfile(source, target)
 
-    windows_directory = Path(os.environ.get("WINDIR", r"C:\\Windows"))
+    windows_directory = Path(os.environ.get("WINDIR", r"C:\Windows"))
     icacls = str(windows_directory / "System32" / "icacls.exe")
     result = runner(
         [
