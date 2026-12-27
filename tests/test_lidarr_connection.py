@@ -392,3 +392,40 @@ def test_disable_lidarr_custom_script_turns_off_only_the_managed_notification():
 
     assert "disabled" in message
     assert len(calls) == 2
+
+
+def test_lidarr_script_diagnostics_includes_cmd_output_for_space_path_failures():
+    import json
+
+    from apit.lidarr_connection import get_lidarr_script_diagnostics
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return json.dumps(self.payload).encode("utf-8")
+
+    def opener(request, timeout):
+        if "level=debug" in request.full_url:
+            return Response({"records": [{
+                "time": "2026-12-27T22:50:00Z",
+                "level": "Debug",
+                "logger": "cmd.exe",
+                "message": "'E:\\Navidrome\\Tools\\Nova' is not recognized as an internal or external command",
+                "exception": None,
+            }]})
+        if "level=error" in request.full_url:
+            return Response({"records": []})
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    result = get_lidarr_script_diagnostics(connection, opener=opener)
+
+    assert "not recognized as an internal or external command" in result
