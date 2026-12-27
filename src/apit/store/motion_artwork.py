@@ -468,7 +468,13 @@ def _convert_to_webp(
                     expected_timestamps=source_timestamps,
                     expected_alpha=source_has_alpha,
                 )
-            except (RuntimeError, TypeError, ValueError, subprocess.CalledProcessError, OSError) as error:
+            except (
+                RuntimeError,
+                TypeError,
+                ValueError,
+                subprocess.CalledProcessError,
+                OSError,
+            ) as error:
                 last_error = error
                 candidate.unlink(missing_ok=True)
                 continue
