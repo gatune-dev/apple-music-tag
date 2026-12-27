@@ -98,7 +98,7 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
     track = tmp_path / "01 - One.m4a"
     track.touch()
     monkeypatch.setattr(
-        lidarr_integration, "_wait_for_tracks_to_settle", lambda *args, **kwargs: None
+        lidarr_integration, "_wait_for_musicbrainz_tags", lambda *args, **kwargs: None
     )
     monkeypatch.setattr(
         lidarr_integration,
@@ -139,11 +139,11 @@ def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, 
     def fake_sleep(seconds):
         clock[0] += seconds
 
-    lidarr_integration._wait_for_tracks_to_settle(
+    lidarr_integration._wait_for_musicbrainz_tags(
         [track],
         album_folder=tmp_path,
         start_delay=0,
-        stable_seconds=3,
+        quiet_seconds=3,
         poll_interval=1,
         timeout=30,
         monotonic=lambda: clock[0],
