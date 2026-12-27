@@ -296,9 +296,9 @@ def ensure_lidarr_custom_script(
                 delete=False,
             ) as check_script:
                 check_script.write(
-                    "@echo off\\r\\n"
-                    "echo Nova Tag registration preflight succeeded.\\r\\n"
-                    "exit /b 0\\r\\n"
+                    "@echo off\r\n"
+                    "echo Nova Tag registration preflight succeeded.\r\n"
+                    "exit /b 0\r\n"
                 )
                 check_path = Path(check_script.name)
             if not _set_notification_field(resource, "Path", str(check_path)):
