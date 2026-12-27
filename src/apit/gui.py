@@ -319,7 +319,7 @@ def main() -> None:
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
     ttk.Button(controls, text="Copy log", command=copy_log).pack(
-        side="left", padx=(8, 0), ipadx=12, ipady=5
+        side="left", padx=(8, 0)
     )
     ttk.Label(controls, textvariable=status_value).pack(side="left", padx=(12, 0))
     progress_bar = ttk.Progressbar(
