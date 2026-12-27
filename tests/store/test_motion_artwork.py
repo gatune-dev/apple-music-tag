@@ -1,4 +1,6 @@
 from pathlib import Path
+import shutil
+import subprocess
 import json
 from email.message import Message
 from urllib.error import HTTPError
@@ -156,6 +158,46 @@ def _valid_webp_loop_fixture(loop_count=0):
     payload = b"WEBP" + animation + padding
     return b"RIFF" + len(payload).to_bytes(4, "little") + payload
 
+
+def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x640:rate=2:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    target = tmp_path / "cover-animated.webp"
+    motion_artwork._convert_to_webp(ffmpeg, ffprobe, source, target)
+    assert target.is_file()
+    assert target.stat().st_size <= motion_artwork._MAX_WEBP_BYTES
+    probe = motion_artwork._validate_animation(
+        ffprobe,
+        target,
+        "webp",
+        expected_frames=2,
+        expected_duration=1.0,
+    )
+    assert probe["width"] == 640
+    assert probe["height"] == 640
 
 def test_webp_container_requires_infinite_loop(tmp_path):
     path = tmp_path / "loop.webp"
