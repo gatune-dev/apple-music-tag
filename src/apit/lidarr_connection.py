@@ -357,7 +357,7 @@ def get_lidarr_script_diagnostics(
             timestamp = str(record.get("time") or "")
             matching.append(
                 f"{timestamp} [{level.upper()}] {logger}: {message}"
-                + (f"\\n{exception}" if exception else "")
+                + (f"\n{exception}" if exception else "")
             )
     if not matching:
         return (
@@ -365,7 +365,7 @@ def get_lidarr_script_diagnostics(
             "Temporarily set Lidarr Settings > General > Log Level to Debug, "
             "retry the script test, and Nova Tag will retrieve the captured output."
         )
-    return "\\n".join(matching[-80:])
+    return "\n".join(matching[-80:])
 
 
 @dataclass(frozen=True)

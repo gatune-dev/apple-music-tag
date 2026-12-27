@@ -298,3 +298,47 @@ def test_remove_lidarr_custom_script_does_nothing_when_not_registered():
     assert result.success is True
     assert result.removed is False
     assert "nothing needed removal" in result.message
+
+
+
+def test_lidarr_script_diagnostics_reads_debug_and_error_logs():
+    import json
+
+    from apit.lidarr_connection import get_lidarr_script_diagnostics
+
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return json.dumps(self.payload).encode("utf-8")
+
+    def opener(request, timeout):
+        calls.append(request)
+        if "level=debug" in request.full_url:
+            return Response({
+                "records": [{
+                    "time": "2026-12-27T21:40:00Z",
+                    "level": "Debug",
+                    "logger": "NzbDrone.Core.Notifications.CustomScript.CustomScript",
+                    "message": "Script Output: launcher diagnostic",
+                    "exception": None,
+                }]
+            })
+        if "level=error" in request.full_url:
+            return Response({"records": []})
+        raise AssertionError(request.full_url)
+
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    result = get_lidarr_script_diagnostics(connection, opener=opener)
+
+    assert "launcher diagnostic" in result
+    assert len(calls) == 2
