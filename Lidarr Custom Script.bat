@@ -2,11 +2,6 @@
 setlocal
 set "APIT_DATA_DIR=%~dp0RuntimeData"
 set "PYTHONDONTWRITEBYTECODE=1"
-cd /d "%~dp0"
-if errorlevel 1 (
-    echo Nova Tag could not change to its installation folder: "%~dp0" 1>&2
-    exit /b 1
-)
 
 rem Prefer a log beside the managed script, then fall back to shared ProgramData.
 set "NOVA_TAG_LOG=%~dp0Lidarr-Custom-Script.log"
@@ -24,6 +19,11 @@ if errorlevel 1 (
 )
 
 :log_ready
+cd /d "%~dp0"
+if errorlevel 1 (
+    >>"%NOVA_TAG_LOG%" echo([%date% %time%] ERROR: Could not change to installation folder "%~dp0".
+    exit /b 1
+)
 >>"%NOVA_TAG_LOG%" echo([%date% %time%] Runtime data directory: "%APIT_DATA_DIR%"
 ".venv\Scripts\python.exe" -u -m apit.lidarr_integration >>"%NOVA_TAG_LOG%" 2>&1
 set "NOVA_TAG_EXIT=%ERRORLEVEL%"
