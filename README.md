@@ -11,9 +11,7 @@ The application is not yet a stable release. Installation, packaging, metadata v
 
 ## Licence
 
-Nova Tag is licensed under the **PolyForm Noncommercial License 1.0.0**. You may use, copy, modify, and redistribute the software, including modified versions, for noncommercial purposes, provided you pass on the licence terms and required notices.
-
-Commercial use is not permitted. This includes selling the software or using it for a commercial purpose. The PolyForm Noncommercial License is not an OSI-approved open-source licence because it restricts commercial use.
+Nova Tag is licensed under the **MIT License**. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the software, subject to the requirement to include the copyright and permission notice in copies or substantial portions of the software.
 
 See the [LICENSE](LICENSE) file for the complete terms.
 
