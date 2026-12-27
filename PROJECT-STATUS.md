@@ -6,6 +6,15 @@
 **Estimated overall implementation progress:** **90%**  
 **Estimated remaining engineering effort:** **5–9 hours**, plus user-led Windows/Lidarr acceptance
 
+## Latest Lidarr validation — 2026-12-27
+
+- User-confirmed source-mode acceptance: Lidarr's Test action successfully wakes an already-running Nova Tag instance.
+- User-confirmed closed-app acceptance: with Nova Tag closed, pressing Test in Lidarr immediately launches Nova Tag through the logged-in user's scheduled task. This validates the LocalService-to-interactive-session handoff.
+- The focused Windows Lidarr test suite passed: **43 passed**.
+- The Lidarr integration page no longer displays the script path, the script-path copy button, or the explanatory paragraph beneath the setup controls.
+- Portable requirement: the final portable EXE must be self-contained for this integration. The PyInstaller spec now bundles `Lidarr Custom Script.bat`; frozen-mode Task Scheduler registration already targets `sys.executable` with `--lidarr-wake`, so the task launches the portable EXE rather than the source-mode Python/BAT workflow. Final portable build, clean-folder/relocation and closed-app wake acceptance remain outstanding.
+- Do not begin album processing until the user confirms the chosen disposable test album and says they are ready.
+
 ## Overall progress
 
 `[██████████████████░░]` 90%
