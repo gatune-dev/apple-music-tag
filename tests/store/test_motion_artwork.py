@@ -110,6 +110,40 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
     assert target.is_file() and target.stat().st_size == 1024
 
 
+def test_webp_conversion_retries_after_encoder_timeout(monkeypatch, tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1024,
+            "height": 1024,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        if len(commands) == 1:
+            raise subprocess.TimeoutExpired(command, timeout=1)
+        Path(command[-1]).write_bytes(b"valid candidate")
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    assert len(commands) == 2
+    assert target.read_bytes() == b"valid candidate"
+
+
 def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
     attempts = motion_artwork._conversion_attempts(2000, 1000)
     assert attempts
