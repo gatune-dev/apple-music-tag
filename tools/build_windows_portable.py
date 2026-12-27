@@ -77,7 +77,9 @@ def main() -> None:
     startup_error = output_directory / "RuntimeData" / "startup-error.log"
     if startup_error.exists():
         startup_error.unlink()
-    process = subprocess.Popen([str(executable)], cwd=output_directory)
+    process = subprocess.Popen(  # noqa: S603 - executable is built from this pinned project.
+        [str(executable)], cwd=output_directory
+    )
     try:
         try:
             return_code = process.wait(timeout=8)
