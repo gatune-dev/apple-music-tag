@@ -185,8 +185,17 @@ def _run_ffmpeg(command: list[str]) -> None:
 
 _MAX_WEBP_BYTES = 20 * 1024 * 1024
 _MIN_WEBP_SHORT_EDGE = 640
-_WEBP_MAX_LONG_EDGES = (1024, 900, 800, 720, 640)
-_WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6), (55, 6), (50, 6))
+_WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6))
+_WEBP_RESOLUTION_RETRIES = (
+    (900, 55),
+    (900, 50),
+    (800, 45),
+    (800, 40),
+    (720, 35),
+    (720, 30),
+    (640, 25),
+    (640, 20),
+)
 
 
 def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
@@ -383,15 +392,13 @@ def _conversion_attempts(
         if attempt not in seen:
             attempts.append(attempt)
             seen.add(attempt)
-    for max_edge in _WEBP_MAX_LONG_EDGES[1:]:
+    for max_edge, quality in _WEBP_RESOLUTION_RETRIES:
         width, height = _webp_dimensions(source_width, source_height, max_edge)
-        for quality, effort in ((60, 6), (50, 6)):
-            attempt = (quality, effort, width, height)
-            if attempt not in seen:
-                attempts.append(attempt)
-                seen.add(attempt)
+        attempt = (quality, 6, width, height)
+        if attempt not in seen:
+            attempts.append(attempt)
+            seen.add(attempt)
     return attempts
-
 
 def _convert_to_webp(
     ffmpeg: str,
