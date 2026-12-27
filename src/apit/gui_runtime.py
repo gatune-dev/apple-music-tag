@@ -43,24 +43,27 @@ def configure_tcl_tk_environment(
     search_roots = list(dict.fromkeys(search_roots))
 
     for root in search_roots:
-        tcl_root = root / "tcl"
-        tcl_candidates = sorted(
-            path.parent
-            for path in tcl_root.glob("tcl*/init.tcl")
-            if path.is_file()
-        )
-        tk_candidates = {
-            path.parent.name.removeprefix("tk"): path.parent
-            for path in tcl_root.glob("tk*/tk.tcl")
-            if path.is_file()
-        }
-        for tcl_path in tcl_candidates:
-            version = tcl_path.name.removeprefix("tcl")
-            tk_path = tk_candidates.get(version)
-            if tk_path is not None:
-                environment["TCL_LIBRARY"] = str(tcl_path)
-                environment["TK_LIBRARY"] = str(tk_path)
-                return
+        tcl_roots = (root / "tcl", root / "_tcl_data")
+        tk_roots = (root / "tcl", root / "_tk_data")
+        for tcl_root in tcl_roots:
+            tcl_candidates = sorted(
+                path.parent
+                for path in tcl_root.glob("tcl*/init.tcl")
+                if path.is_file()
+            )
+            for tk_root in tk_roots:
+                tk_candidates = {
+                    path.parent.name.removeprefix("tk"): path.parent
+                    for path in tk_root.glob("tk*/tk.tcl")
+                    if path.is_file()
+                }
+                for tcl_path in tcl_candidates:
+                    version = tcl_path.name.removeprefix("tcl")
+                    tk_path = tk_candidates.get(version)
+                    if tk_path is not None:
+                        environment["TCL_LIBRARY"] = str(tcl_path)
+                        environment["TK_LIBRARY"] = str(tk_path)
+                        return
     raise RuntimeError(
         "Nova Tagger could not locate the Tcl/Tk files required by its Windows "
         "interface. Repair or reinstall Python 3.12+ with the Tcl/Tk and IDLE "
