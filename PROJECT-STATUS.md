@@ -71,7 +71,7 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
-- Pull and launch the updated source, then retry the safe Custom Script test once. The batch launcher now has a shared ProgramData log fallback if the installation folder is not writable; inspect the resulting GUI output to identify the precise failure before changing permissions.
+- Pull and launch the updated source, then retry the safe Custom Script test once. Service-side output is imported into the visible GUI log. A timestamp-first backup is retained under `%ProgramData%/Nova Tag/logs`; expired backups are deleted at GUI startup after 30 days.
 - Confirm MusicBrainz ID detection on every track and the 3-second post-tag quiet period on a disposable copy, including changes to a track and a non-audio album file.
 - Confirm whether the service identity can read the staging folders and share the required Nova Tag processing state safely.
 - Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
@@ -104,7 +104,7 @@ The portable build remains a final deliverable. Once Lidarr works reliably from 
 
 | Remaining objective | Estimated engineering effort |
 |---|---:|
-| Pull latest source and verify launcher + both GUI logs | 0.5–1 hour |
+| Pull latest source and verify GUI diagnostics + timestamped backup retention | 0.5–1 hour |
 | Finish Lidarr setup flow and safely persist connection details | 1–2 hours |
 | Validate managed registration/removal and service-context test | 0.5–1.5 hours |
 | Verify service identity, executable/runtime access and folder permissions | 1–2 hours |
@@ -118,10 +118,10 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 
 ## Next objectives
 
-1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`; confirm that Custom Script output is imported into the visible Lidarr log and included by Copy log.
+1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`; confirm that Custom Script output is imported into the visible Lidarr GUI log and included by Copy log. Confirm old timestamped backups are cleaned at startup.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
-4. Pull the latest diagnostic update and launch the GUI. Retry Install and test integration once; the GUI now imports output from either the script folder or the shared ProgramData fallback. If it still fails, copy the GUI Lidarr log. Do not run an album test yet.
+4. Retry Install and test integration once. If it still fails, copy the GUI Lidarr log; do not run an album test yet.
 5. Confirm the service-context test and MusicBrainz-tag verification plus 3-second album-wide quiet period before inviting a disposable album test.
 6. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 7. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
@@ -132,7 +132,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 - Previous Python unit/integration matrix and Windows portable build/startup smoke test passed on the feature implementation.
 - Real Windows album processing passed for a copied 20-track album.
 - Animated WebP Windows playback and output validation passed; user confirms the feature now works fully.
-- The user previously ran the focused Lidarr integration suite successfully (12 passed). Regression coverage includes runtime permission traceback reporting and GUI-log helper tests for reading only newly appended script output; the current layout and ProgramData fallback changes still require local verification.
+- The user previously ran the focused Lidarr integration suite successfully (12 passed). New regression tests cover timestamp-first backup discovery, 30-day cleanup, and GUI log formatting; run the focused GUI logging and Lidarr integration suites on the user's Windows checkout.
 - No new CI run is required for this status update or branch promotion. Prefer focused local validation and avoid unnecessary GitHub Actions runs or artifact downloads.
 
 ## Product and safety requirements
