@@ -1,7 +1,7 @@
 # Project Status
 
 **Project:** Nova Tag  
-**Status:** Active development — single-EXE bootstrap and release workflow passed GitHub CI; Windows extraction acceptance is pending  
+**Status:** Active development — source-first development and testing; portable packaging is deliberately deferred until feature-complete acceptance  
 **Last updated:** 2026-12-27  
 **Estimated overall implementation progress:** **68%**  
 **Estimated remaining engineering effort:** **16–29 hours**, plus Windows acceptance and beta feedback
@@ -40,7 +40,15 @@ The portable build has passed initial real-world Windows acceptance:
 
 The processing log showed the 100000px Apple catalogue artwork request failed with HTTP 400, then the 10000px fallback succeeded. This successful fallback did not prevent album completion.
 
-## Recent implementation changes — pending portable revalidation
+## Development workflow — source first
+
+Routine development and acceptance testing will run directly from the main local project folder (`E:\\Navidrome\\Tools\\Nova Tag`) using its existing Python virtual environment. Do not build, upload or download a portable EXE for each code change. Make focused source changes, run targeted tests locally, launch the GUI from the project, and validate the actual workflow there. Keep temporary test data and previews inside the existing Git-ignored `Local-Only` area. Do not alter or delete user music; use copied albums and staging paths for integration tests.
+
+The portable build remains a final deliverable, not a development prerequisite. Once the GUI, animated artwork and Lidarr integration work reliably from source, perform one consolidated packaging build and final Windows portable acceptance. The versioned asset naming convention is `Nova Tag [version] Portable.exe` (for example, `Nova Tag 0.1.0-beta.2 Portable.exe`); never use `manual-build` in future artifact names.
+
+The local source folder is the active working copy. Remote GitHub changes should be consolidated and pushed only when explicitly appropriate; routine local iteration should not trigger Actions or large artifact downloads.
+
+## Recent implementation changes — pending source-run validation
 
 ### Windows child-process handling
 A shared process-launch helper adds Windows `CREATE_NO_WINDOW` to FFmpeg, FFprobe and dependency-detection subprocess calls. Captured output remains available to the GUI log. Explicit creation flags are preserved. Unit tests cover the Windows flag and preservation of caller-supplied flags.
@@ -120,7 +128,7 @@ The GUI must never move accepted albums into the main Navidrome library or chang
 
 | Objective | Estimated engineering effort |
 |---|---:|
-| Build and verify first public beta EXE; confirm extraction, console suppression and checksum | 1–2 hours |
+| Final portable packaging and acceptance (deferred until source workflows are stable) | 1–2 hours |
 | Additional animated-artwork edge cases on Windows | 1–3 hours |
 | Finish manual GUI usability and acceptance | 1–2 hours |
 | Lidarr setup wizard: manual fallback, secure key handling, connection persistence and status | 3–5 hours |
@@ -134,14 +142,14 @@ Estimates are engineering time, not elapsed calendar time. They may change as Wi
 
 ## Next objectives
 
-1. Complete Windows acceptance of the successfully built single-EXE artifact in a clean empty folder: confirm extraction, application launch, responsiveness and no overwrite of existing files. Do not retarget the existing `v0.1.0-beta.1` tag; after acceptance and merging validated code to `main`, publish using a new beta tag.
+1. Continue source-run validation of the GUI and Lidarr integration in the main project folder; do not require a portable rebuild between changes.
 2. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
 3. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
 4. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
 5. Distinguish API connection, script invocation, runtime/permission test and actual album-processing validation. A lightweight Test event must never be reported as proof of end-to-end processing.
 6. Validate a real Lidarr import using a disposable synthetic album and the actual configured process identity.
-7. Rebuild the portable application and verify that child console windows no longer appear while progress and errors remain visible in the main GUI.
-8. Complete controlled release and privacy checks.
+7. Verify that child console windows no longer appear during source-run processing while progress and errors remain visible in the main GUI.
+8. Once source workflows are stable, perform one consolidated portable build, extraction/launch acceptance, checksum verification and controlled beta release.
 
 ## Safety and release status
 
