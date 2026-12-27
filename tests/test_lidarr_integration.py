@@ -181,3 +181,13 @@ def test_runtime_access_creates_and_removes_write_probe(monkeypatch, tmp_path):
     monkeypatch.setattr(dependencies, "app_data_directory", lambda: tmp_path)
     lidarr_integration._test_runtime_access()
     assert list(tmp_path.iterdir()) == []
+
+
+
+def test_lidarr_stability_gate_is_fixed_at_15_seconds_and_one_second_polls():
+    assert lidarr_integration._settle_settings(
+        {
+            "apit_lidarr_stable_seconds": "2",
+            "apit_lidarr_poll_interval_seconds": "10",
+        }
+    ) == (0.0, 15.0, 1.0, 900.0)
