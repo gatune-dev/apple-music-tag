@@ -8,6 +8,22 @@ import sys
 from collections.abc import MutableMapping
 
 
+def configure_portable_data_directory(
+    *,
+    executable: str | Path | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    frozen: bool | None = None,
+) -> Path | None:
+    """Store application data beside a frozen portable executable."""
+    environment = os.environ if environ is None else environ
+    is_frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    if not is_frozen:
+        return None
+    data_directory = Path(
+        executable if executable is not None else sys.executable
+    ).resolve().parent / "RuntimeData"
+    environment.setdefault("APIT_DATA_DIR", str(data_directory))
+    return Path(environment["APIT_DATA_DIR"]).expanduser()
 def configure_tcl_tk_environment(
     *,
     base_prefix: str | Path | None = None,
