@@ -37,8 +37,11 @@ class LidarrAlbumImport:
     first_event_date: str = ""
 
 
-def order_imports_fifo(imports: tuple[LidarrAlbumImport, ...] | list[LidarrAlbumImport]) -> tuple[LidarrAlbumImport, ...]:
+def order_imports_fifo(
+    imports: tuple[LidarrAlbumImport, ...] | list[LidarrAlbumImport],
+) -> tuple[LidarrAlbumImport, ...]:
     """Order album jobs by their first observed successful track-import timestamp."""
+
     def key(item: LidarrAlbumImport):
         event_date = _parse_datetime(item.first_event_date or item.latest_event_date)
         return (event_date or datetime.max.replace(tzinfo=timezone.utc), item.album_id)
