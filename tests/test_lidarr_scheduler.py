@@ -5,6 +5,22 @@ import pytest
 from apit import lidarr_scheduler
 
 
+def test_lidarr_launcher_uses_stable_programdata_path(monkeypatch):
+    monkeypatch.setenv("PROGRAMDATA", r"C:\\ProgramData")
+
+    target = lidarr_scheduler.default_lidarr_script_path()
+
+    assert target.parts[-2:] == ("NovaTagLidarr", "LidarrCustomScript.bat")
+    assert " " not in str(target)
+
+
+def test_lidarr_launcher_rejects_programdata_path_with_spaces(monkeypatch):
+    monkeypatch.setenv("PROGRAMDATA", r"C:\\Program Data")
+
+    with pytest.raises(RuntimeError, match="contains spaces"):
+        lidarr_scheduler.default_lidarr_script_path()
+
+
 def test_task_registration_script_grants_localservice_only_task_execution():
     script = lidarr_scheduler.build_task_registration_script(
         r"C:\Nova Tag\python.exe",
