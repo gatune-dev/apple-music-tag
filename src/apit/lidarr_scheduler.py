@@ -12,6 +12,18 @@ TASK_NAME = "NovaTagProcessLidarrImport"
 TASK_PATH = f"\\{TASK_NAME}"
 
 
+def default_lidarr_script_path() -> Path:
+    """Use a stable, space-free ProgramData location independent of app install path."""
+    program_data = Path(os.environ.get("PROGRAMDATA", r"C:\\ProgramData"))
+    target = program_data / "NovaTagLidarr" / "LidarrCustomScript.bat"
+    if " " in str(target):
+        raise RuntimeError(
+            "The Windows ProgramData path contains spaces; Lidarr's batch launcher "
+            "must be staged in a path without spaces."
+        )
+    return target
+
+
 def prepare_lidarr_custom_script(
     source_path: str | Path,
     target_path: str | Path,
