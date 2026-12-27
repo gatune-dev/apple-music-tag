@@ -160,7 +160,12 @@ def main() -> None:
     from apit.file_types import file_types
     from apit.store.album_search import CandidateScore
     from apit.store.processing_state import ProcessingStateStore
-    from apit.lidarr_connection import discover_lidarr, check_lidarr_connection
+    from apit.lidarr_connection import (
+        discover_lidarr,
+        check_lidarr_connection,
+        ensure_lidarr_custom_script,
+        test_lidarr_custom_script,
+    )
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
@@ -407,10 +412,22 @@ def main() -> None:
     ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
     ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 2))
     ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 4))
+    lidarr_script_path = (
+        Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parents[2] / "Lidarr Custom Script.bat"
+    )
     lidarr_primary_actions = ttk.Frame(lidarr_frame)
     lidarr_primary_actions.pack(fill="x", pady=(2, 8))
     lidarr_test_button = ttk.Button(lidarr_primary_actions, text="Test connection")
     lidarr_test_button.pack(side="left")
+    lidarr_setup_button = ttk.Button(
+        lidarr_primary_actions,
+        text="Install and test integration",
+        state="disabled",
+        command=lambda: start_lidarr_setup(),
+    )
+    lidarr_setup_button.pack(side="left", padx=(8, 0))
     ttk.Button(
         lidarr_primary_actions,
         text="Detect Lidarr again",
@@ -466,11 +483,6 @@ def main() -> None:
     ).pack(side="left")
 
     ttk.Label(lidarr_frame, text="Integration script").pack(anchor="w")
-    lidarr_script_path = (
-        Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
-        if getattr(sys, "frozen", False)
-        else Path(__file__).resolve().parents[2] / "Lidarr Custom Script.bat"
-    )
     lidarr_script_text = tk.StringVar(
         value=(
             str(lidarr_script_path)
@@ -511,7 +523,7 @@ def main() -> None:
         wraplength=650,
     ).pack(anchor="w", pady=(22, 0))
 
-    active_lidarr = {"connection": None}
+    active_lidarr = {"connection": None, "connected": False, "notification_id": None}
 
     def show_view(view) -> None:
         for page in (home_frame, frame, lidarr_frame):
@@ -522,6 +534,9 @@ def main() -> None:
         append_lidarr_log("Starting Lidarr configuration discovery.")
         connection = discover_lidarr()
         active_lidarr["connection"] = connection
+        active_lidarr["connected"] = False
+        active_lidarr["notification_id"] = None
+        lidarr_setup_button.configure(state="disabled")
         lidarr_version.set("")
         if connection is None:
             lidarr_address.set(
@@ -572,6 +587,36 @@ def main() -> None:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def start_lidarr_setup() -> None:
+        connection = active_lidarr["connection"]
+        if connection is None or not active_lidarr["connected"]:
+            lidarr_status.set("Test the Lidarr connection successfully before installing the integration.")
+            return
+        if not lidarr_script_path.is_file():
+            lidarr_status.set("The managed Lidarr integration script could not be found.")
+            append_lidarr_log(f"Integration script missing: {lidarr_script_path}")
+            return
+        lidarr_setup_button.configure(state="disabled")
+        lidarr_status.set("Installing the Nova Tag integration and testing it through Lidarr…")
+        append_lidarr_log("Starting managed Custom Script registration.")
+        append_lidarr_log(f"Managed script: {lidarr_script_path}")
+
+        def worker() -> None:
+            try:
+                setup = ensure_lidarr_custom_script(connection, lidarr_script_path)
+                if not setup.success or setup.notification_id is None:
+                    events.put(("lidarr_setup_result", setup, None))
+                    return
+                events.put(("lidarr_setup_registered", setup))
+                success, message = test_lidarr_custom_script(
+                    connection, setup.notification_id
+                )
+                events.put(("lidarr_setup_tested", setup.notification_id, success, message))
+            except Exception:
+                events.put(("lidarr_setup_error", traceback.format_exc()))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     lidarr_test_button.configure(command=start_lidarr_test)
     show_view(home_frame)
 
@@ -600,6 +645,10 @@ def main() -> None:
                     lidarr_status.set(result.message)
                     append_lidarr_log(f"Connection test result: {'SUCCESS' if result.success else 'FAILED'}.")
                     append_lidarr_log(f"Result: {result.message}")
+                    active_lidarr["connected"] = result.success
+                    lidarr_setup_button.configure(
+                        state="normal" if result.success and lidarr_script_path.is_file() else "disabled"
+                    )
                     if result.success:
                         details = f"Lidarr version {result.version}"
                         append_lidarr_log(f"Detected Lidarr version: {result.version}")
@@ -614,6 +663,35 @@ def main() -> None:
                     lidarr_test_button.configure(state="normal")
                     lidarr_status.set("The connection test encountered an unexpected error. See the log.")
                     append_lidarr_log("Connection test failed with an unexpected exception.")
+                    append_lidarr_log(event[1])
+                elif event[0] == "lidarr_setup_registered":
+                    setup = event[1]
+                    active_lidarr["notification_id"] = setup.notification_id
+                    append_lidarr_log(setup.message)
+                    append_lidarr_log(
+                        "Lidarr is now executing its Custom Script Test event under the Lidarr service identity."
+                    )
+                elif event[0] == "lidarr_setup_result":
+                    setup, _unused = event[1:]
+                    lidarr_setup_button.configure(state="normal")
+                    lidarr_status.set(setup.message)
+                    append_lidarr_log(f"Integration setup failed: {setup.message}")
+                elif event[0] == "lidarr_setup_tested":
+                    notification_id, success, message = event[1:]
+                    lidarr_setup_button.configure(state="normal")
+                    lidarr_status.set(message)
+                    append_lidarr_log(
+                        f"Lidarr Custom Script test: {'SUCCESS' if success else 'FAILED'}."
+                    )
+                    append_lidarr_log(message)
+                    if success:
+                        append_lidarr_log(
+                            f"Managed Lidarr notification ID: {notification_id}. No album was processed."
+                        )
+                elif event[0] == "lidarr_setup_error":
+                    lidarr_setup_button.configure(state="normal")
+                    lidarr_status.set("Integration setup failed. See the diagnostic log.")
+                    append_lidarr_log("Integration setup encountered an unexpected exception.")
                     append_lidarr_log(event[1])
                 elif event[0] == "finished":
                     result, error, was_preview = event[1:]
