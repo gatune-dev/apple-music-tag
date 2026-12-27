@@ -443,8 +443,8 @@ def _webp_dimensions(
     # Match FFmpeg's scale-filter nearest-integer rounding. Flooring and then
     # forcing even dimensions can make the expected canvas differ from FFmpeg's
     # actual output, causing otherwise valid portrait/landscape encodes to fail.
-    width = max(1, round(source_width * scale))
-    height = max(1, round(source_height * scale))
+    width = max(1, math.floor(source_width * scale + 0.5))
+    height = max(1, math.floor(source_height * scale + 0.5))
     return width, height
 
 
