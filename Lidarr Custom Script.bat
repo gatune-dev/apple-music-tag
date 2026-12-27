@@ -10,7 +10,7 @@ if not exist "%NOVA_TAG_LOG_DIR%" (
 )
 
 rem Use a sortable local timestamp as the first part of every backup filename.
-for /f %%I in ('powershell.exe -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "NOVA_TAG_STAMP=%%I"
+for /f %%I in ('powershell.exe -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss_fff"') do set "NOVA_TAG_STAMP=%%I"
 if not defined NOVA_TAG_STAMP (
     echo Nova Tag could not generate a timestamp for its diagnostic backup. 1>&2
     exit /b 1

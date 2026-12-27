@@ -8,7 +8,7 @@ import os
 import re
 
 
-_BACKUP_LOG_NAME = re.compile(r"^\d{8}_\d{6}_[A-Za-z0-9][A-Za-z0-9_-]*\.log$")
+_BACKUP_LOG_NAME = re.compile(r"^\d{8}_\d{6}_\d{3}_[A-Za-z0-9][A-Za-z0-9_-]*\.log$")
 _LOG_RETENTION = timedelta(days=30)
 
 
