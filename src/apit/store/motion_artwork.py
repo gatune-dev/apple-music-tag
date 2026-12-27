@@ -390,7 +390,7 @@ def _validate_animation(
         raise RuntimeError("The animated cover is unexpectedly small or empty.")
     if size > max_bytes:
         raise RuntimeError(
-            f"Animated WebP is {size / 1024 / 1024:.2f} MiB; "
+            f"Animated WebP is {size / 1_000_000:.2f} MB; "
             f"the maximum is {max_bytes / 1_000_000:.0f} MB."
         )
     info = _webp_animation_info(path)
@@ -565,7 +565,7 @@ def _convert_to_webp(
             candidate.replace(target)
             return
         raise RuntimeError(
-            "Could not create a valid animated WebP within the 20 MiB limit "
+            "Could not create a valid animated WebP within the 20 MB limit "
             "without reducing the short edge below 640 px. "
             f"Last attempt: {last_error}"
         ) from last_error
