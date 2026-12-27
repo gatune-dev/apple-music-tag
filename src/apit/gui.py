@@ -8,7 +8,7 @@ import queue
 import sys
 import threading
 import traceback
-from datetime import datetime
+from apit.gui_logging import format_log_entry
 from pathlib import Path
 
 
@@ -276,9 +276,21 @@ def main() -> None:
 
     def append_log(message: str) -> None:
         log.configure(state="normal")
-        log.insert("end", message + "\n")
+        log.insert("end", format_log_entry(message) + "\n")
         log.see("end")
         log.configure(state="disabled")
+
+    def copy_log() -> None:
+        append_log("Manual album log copied to the clipboard.")
+        content = log.get("1.0", "end-1c")
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(content)
+            root.update_idletasks()
+            status_value.set("Manual album log copied to the clipboard.")
+        except Exception as error:
+            status_value.set("Could not copy the log. See the log for details.")
+            append_log(f"Clipboard copy failed: {error}")
 
     controls = ttk.Frame(frame)
     controls.pack(fill="x", pady=(10, 0))
@@ -286,6 +298,9 @@ def main() -> None:
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
+    ttk.Button(controls, text="Copy log", command=copy_log).pack(
+        side="left", padx=(8, 0)
+    )
     ttk.Label(controls, textvariable=status_value).pack(side="left", padx=(12, 0))
     progress_bar = ttk.Progressbar(
         controls, mode="indeterminate", length=150, maximum=100
@@ -409,18 +424,22 @@ def main() -> None:
     lidarr_log_scrollbar.pack(side="right", fill="y")
 
     def append_lidarr_log(message: str) -> None:
-        timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
         lidarr_log.configure(state="normal")
-        lidarr_log.insert("end", f"[{timestamp}] {message}" + chr(10))
+        lidarr_log.insert("end", format_log_entry(message) + chr(10))
         lidarr_log.see("end")
         lidarr_log.configure(state="disabled")
 
     def copy_lidarr_log() -> None:
+        append_lidarr_log("Lidarr integration log copied to the clipboard.")
         content = lidarr_log.get("1.0", "end-1c")
-        root.clipboard_clear()
-        root.clipboard_append(content)
-        lidarr_status.set("Lidarr log copied to the clipboard.")
-        append_lidarr_log("The visible log was copied to the clipboard.")
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(content)
+            root.update_idletasks()
+            lidarr_status.set("Lidarr log copied to the clipboard.")
+        except Exception as error:
+            lidarr_status.set("Could not copy the Lidarr log. See the log for details.")
+            append_lidarr_log(f"Clipboard copy failed: {error}")
 
     append_lidarr_log("Lidarr integration diagnostics opened. API keys and other secrets are never written to this log.")
 
