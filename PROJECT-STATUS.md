@@ -61,12 +61,12 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Discovery of standard Windows Lidarr configuration locations.
 - Reading the configured port, URL base and API key without displaying the key.
 - Authenticated API status test, with asynchronous GUI behavior and useful connection diagnostics.
-- GUI-managed, duplicate-safe Custom Script registration through Lidarr's notification API; enables Release Import and Upgrade only on Nova Tag's clearly named managed entry.
-- GUI action that asks Lidarr to execute the Custom Script Test event, validating the batch launcher and runtime-folder write access under Lidarr's service identity.
+- GUI-managed, duplicate-safe Custom Script registration through Lidarr's notification API; enables Release Import and Upgrade only on Nova Tag's clearly named managed entry. Registration now saves without implicitly executing the script; Nova Tag then invokes the explicit Test endpoint as a separate step, so registration failures and script-test failures are distinguishable.
+- GUI action that asks Lidarr to execute the Custom Script Test event under its service identity. If the test fails, Nova Tag retrieves the recent Custom Script Debug/Error records through Lidarr's authenticated `/api/v1/log` endpoint and displays them in the GUI, instead of relying only on a backup file that may never be created.
 - User-confirmed Remove integration action. It finds and deletes only the exact `Nova Tag (managed)` Custom Script entry; other Lidarr notifications and music files are untouched.
 - MusicBrainz readiness gate: checks every imported audio file for MusicBrainz Album/Release ID and Track ID tags. Once all tracks are tagged, snapshots every regular album file recursively and requires 3 uninterrupted seconds without additions, removals or modifications; any change restarts the quiet period. Missing tags or a timeout safely prevent processing.
 - Lidarr connection, setup and script diagnostics are written directly into the visible GUI log; Copy log copies that complete display. The Custom Script creates a timestamp-first backup only in `%ProgramData%/Nova Tag/logs`, named `YYYYMMDD_HHMMSS_mmm_Lidarr-Custom-Script.log`, so service stdout/stderr can be imported into the GUI. At GUI startup, Nova Tag prepares this app-owned folder and grants the Lidarr `LocalService` identity Modify access only to that logs folder; failures are shown in the GUI. At application startup, Nova Tag deletes only its timestamped backup logs older than 30 days. No background cleanup task is used.
-- The Lidarr integration screen has a larger minimum layout and extra padding on its Copy log button to prevent it being vertically compressed.
+- The Lidarr integration page is contained in a scrollable view so its script path, setup explanation and controls remain reachable on short windows; standard button spacing is retained.
 - Manual album window diagnostic log with timestamps and Copy log action.
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
@@ -121,7 +121,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`; confirm that Custom Script output is imported into the visible Lidarr GUI log and included by Copy log. Confirm old timestamped backups are cleaned at startup.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
-4. Retry Install and test integration once. If it still fails, copy the GUI Lidarr log; do not run an album test yet.
+4. Review the native Lidarr diagnostics captured in the GUI. If the script test still fails, copy the complete GUI Lidarr log; do not run an album test yet.
 5. Confirm the service-context test and MusicBrainz-tag verification plus 3-second album-wide quiet period before inviting a disposable album test.
 6. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 7. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
@@ -132,7 +132,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 - Previous Python unit/integration matrix and Windows portable build/startup smoke test passed on the feature implementation.
 - Real Windows album processing passed for a copied 20-track album.
 - Animated WebP Windows playback and output validation passed; user confirms the feature now works fully.
-- The user previously ran the focused Lidarr integration suite successfully (12 passed). New regression tests cover timestamp-first backup discovery, 30-day cleanup, and GUI log formatting; run the focused GUI logging and Lidarr integration suites on the user's Windows checkout.
+- The user previously ran the focused Lidarr integration suite successfully (12 passed). New regression tests cover timestamp-first backup discovery, 30-day cleanup, GUI log formatting, and retrieval of Lidarr's native script diagnostics. The latest registration/diagnostics and scrollable-layout changes have not yet been run on the user's Windows checkout.
 - No new CI run is required for this status update or branch promotion. Prefer focused local validation and avoid unnecessary GitHub Actions runs or artifact downloads.
 
 ## Product and safety requirements
