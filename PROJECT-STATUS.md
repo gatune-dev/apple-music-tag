@@ -3,12 +3,12 @@
 **Project:** Nova Tag  
 **Status:** Near completion — tagging and artwork workflows are complete; Lidarr integration is the final major development milestone  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **87%**  
-**Estimated remaining engineering effort:** **7–12 hours**, plus user-led Windows/Lidarr acceptance
+**Estimated overall implementation progress:** **88%**  
+**Estimated remaining engineering effort:** **6–11 hours**, plus user-led Windows/Lidarr acceptance
 
 ## Overall progress
 
-`[█████████████████▌░░]` 87%
+`[██████████████████░░]` 88%
 
 The percentage reflects the complete requested product, not just code written. Tagging, static artwork and animated WebP conversion are treated as completed because the user has confirmed they work successfully. Remaining work is concentrated on Lidarr integration, final portable acceptance and release preparation.
 
@@ -20,8 +20,8 @@ The percentage reflects the complete requested product, not just code written. T
 | Static cover retrieval and embedding | 100% | **Complete.** Artwork retrieval, fallback handling and embedding have succeeded in real album processing. |
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
-| Lidarr integration engine | 75% | Event adapter, event parsing, file-settling gate, shared processing path and headless invocation are implemented. Actual Lidarr-triggered album processing under the configured service identity remains unvalidated. |
-| GUI-based Lidarr setup and management | 78% | Discovery and authenticated API connection are verified on Lidarr 3.1.6.5079. GUI now offers API-managed, duplicate-safe Custom Script registration for Release Import and Upgrade, followed by Lidarr's own script-test endpoint. The Windows service-context test is not yet run. |
+| Lidarr integration engine | 82% | Event adapter, event parsing and headless invocation are implemented. The settle gate now snapshots every regular file in the album folder (including nested folders), polls every second, and requires 15 uninterrupted seconds without additions, removals or modifications before processing. Actual Lidarr-triggered processing remains unvalidated. |
+| GUI-based Lidarr setup and management | 84% | Discovery and authenticated API connection are verified on Lidarr 3.1.6.5079. GUI supports API-managed registration, Lidarr's script test and user-confirmed removal of only Nova Tag's managed Custom Script entry. Windows service-context validation remains pending. |
 | Portable Windows packaging | 90% | One-folder portable build passed a real 20-track album test. The single-EXE bootstrap, extraction safeguards, Windows build workflow and CI smoke test have passed. Final consolidated build and clean-folder acceptance are deferred until Lidarr is stable. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
 
@@ -63,12 +63,15 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Authenticated API status test, with asynchronous GUI behavior and useful connection diagnostics.
 - GUI-managed, duplicate-safe Custom Script registration through Lidarr's notification API; enables Release Import and Upgrade only on Nova Tag's clearly named managed entry.
 - GUI action that asks Lidarr to execute the Custom Script Test event, validating the batch launcher and runtime-folder write access under Lidarr's service identity.
+- User-confirmed Remove integration action. It finds and deletes only the exact `Nova Tag (managed)` Custom Script entry; other Lidarr notifications and music files are untouched.
+- Album-wide file stability gate: snapshots every regular file recursively, detects changed/added/removed files, polls every second, and resets the timer on any change. Default processing gate is 15 uninterrupted seconds.
 - Separate Lidarr diagnostic log with timestamps and Copy log action.
 - Manual album window diagnostic log with timestamps and Copy log action.
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
-- Validate API-managed registration and Lidarr's service-context script test on the user's actual installation.
+- Validate API-managed registration, safe removal and Lidarr's service-context script test on the user's actual installation.
+- Confirm the 15-second album-wide stability gate on a disposable copy, including changes to a track and a non-audio album file.
 - Confirm whether the service identity can read the staging folders and share the required Nova Tag processing state safely.
 - Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
 - Verify the actual Lidarr process/service identity and its permissions to read imported albums, execute the integration entry point and access Nova Tag runtime/data folders.
@@ -102,13 +105,13 @@ The portable build remains a final deliverable. Once Lidarr works reliably from 
 |---|---:|
 | Pull latest source and verify launcher + both GUI logs | 0.5–1 hour |
 | Finish Lidarr setup flow and safely persist connection details | 1–2 hours |
-| Validate API-managed custom-script registration and service-context test | 0.5–1.5 hours |
+| Validate managed registration/removal and service-context test | 0.5–1.5 hours |
 | Verify service identity, executable/runtime access and folder permissions | 1–2 hours |
 | Real Lidarr staging test: event payload, file settling, processing, repeat events, logging and safe outcomes | 2–3 hours |
 | Resolve any issues found during the real Lidarr test and update guidance | 1–2 hours |
 | One consolidated portable build, clean-folder launch and final Windows acceptance | 1–2 hours |
 | Final release notes, checksum and controlled beta preparation | 0.5–1 hour |
-| **Total** | **7–12 hours** |
+| **Total** | **6–11 hours** |
 
 These are engineering estimates, not elapsed calendar time. User-led testing and any delays caused by Windows service permissions are additional elapsed time; substantial defects may change the estimate.
 
@@ -117,10 +120,11 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
-4. Pull the API-managed setup update and use Install and test integration. This creates or updates only Nova Tag's managed Custom Script entry, enables Release Import and Upgrade, and asks Lidarr to execute a safe Test event (no album processing).
-5. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
-6. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
-7. Fix any concrete integration issues, then perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
+4. Pull the latest setup update. Test connection, use Install and test integration, then verify the new Remove integration action is available. The removal action requires confirmation and deletes only Nova Tag's managed entry.
+5. Confirm the service-context test and 15-second album-wide file stability gate before inviting a disposable album test.
+6. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
+7. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
+8. Fix any concrete integration issues, then perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
 
 ## Testing and CI status
 
