@@ -305,6 +305,26 @@ def _webp_animation_info(path: Path) -> dict[str, Any]:
         elif chunk_type == b"ANMF":
             if chunk_size < 24:
                 raise RuntimeError("Animated WebP has an invalid ANMF frame chunk.")
+            frame_x = 2 * int.from_bytes(
+                data[chunk_start : chunk_start + 3], "little"
+            )
+            frame_y = 2 * int.from_bytes(
+                data[chunk_start + 3 : chunk_start + 6], "little"
+            )
+            frame_width = 1 + int.from_bytes(
+                data[chunk_start + 6 : chunk_start + 9], "little"
+            )
+            frame_height = 1 + int.from_bytes(
+                data[chunk_start + 9 : chunk_start + 12], "little"
+            )
+            if (
+                canvas is not None
+                and (
+                    frame_x + frame_width > canvas[0]
+                    or frame_y + frame_height > canvas[1]
+                )
+            ):
+                raise RuntimeError("Animated WebP frame exceeds its canvas dimensions.")
             duration_ms = int.from_bytes(
                 data[chunk_start + 12 : chunk_start + 15], "little"
             )
@@ -324,12 +344,16 @@ def _webp_animation_info(path: Path) -> dict[str, Any]:
                 if inner_type in (b"VP8 ", b"VP8L") and inner_size > 0:
                     has_image_data = True
                 inner_offset = inner_end + (inner_size % 2)
+            if inner_offset != chunk_end:
+                raise RuntimeError("Animated WebP frame has malformed image chunks.")
             if not has_image_data:
                 raise RuntimeError(
                     "Animated WebP frame is missing its encoded image data."
                 )
             frame_durations.append(duration_ms / 1000)
         offset = chunk_end + (chunk_size % 2)
+    if offset != len(data):
+        raise RuntimeError("Animated WebP contains trailing or incomplete RIFF data.")
     if canvas is None or canvas[0] < 1 or canvas[1] < 1:
         raise RuntimeError("Animated WebP is missing its canvas dimensions.")
     if not animation_flag:
