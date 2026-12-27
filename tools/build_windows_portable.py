@@ -58,9 +58,10 @@ def main() -> None:
         raise RuntimeError("PyInstaller did not produce dist/NovaTag/NovaTag.exe.")
 
     installed_ffmpeg = dependency_directory() / "ffmpeg"
-    if not (installed_ffmpeg / "bin" / "ffmpeg.exe").is_file() or not (
-        installed_ffmpeg / "bin" / "ffprobe.exe"
-    ).is_file():
+    if (
+        not (installed_ffmpeg / "bin" / "ffmpeg.exe").is_file()
+        or not (installed_ffmpeg / "bin" / "ffprobe.exe").is_file()
+    ):
         raise RuntimeError("The managed FFmpeg installation is incomplete.")
 
     bundled_ffmpeg = output_directory / "Dependencies" / "ffmpeg"
