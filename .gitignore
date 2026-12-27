@@ -1,0 +1,18 @@
+*.py[cod]
+*.egg-info/
+__pycache__/
+dist/
+.venv/
+
+.coverage*
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+
+desktop.ini
+.env
+.env.*
+!.env.example
+
+# Runtime state and shared local dependencies are never versioned.
+RuntimeData/
