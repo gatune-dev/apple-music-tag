@@ -1,14 +1,14 @@
 # Project Status
 
 **Project:** Nova Tag  
-**Status:** Active development — single-EXE bootstrap and release workflow are present; release blocked pending a fresh GitHub test/build run and Windows extraction acceptance  
+**Status:** Active development — single-EXE bootstrap and release workflow passed GitHub CI; Windows extraction acceptance is pending  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **67%**  
+**Estimated overall implementation progress:** **68%**  
 **Estimated remaining engineering effort:** **16–29 hours**, plus Windows acceptance and beta feedback
 
 ## Overall progress
 
-`[█████████████▌░░░░░░]` 67%
+`[█████████████▋░░░░░]` 68%
 
 Progress reflects implementation maturity across the complete requested product. Code added but not yet validated in the Windows portable application is not counted as accepted functionality.
 
@@ -18,11 +18,11 @@ Progress reflects implementation maturity across the complete requested product.
 |---|---:|---|
 | Audio metadata tagging and Apple Music matching | 100% | **Finalised for the current project scope.** Not an active development priority; revisit only for a concrete new defect. |
 | Animated Apple Music artwork | 95% | Real Windows portable acceptance passed on a copied 20-track album. Animated WebP quality was inspected and approved by the user; original MP4 retained. |
-| Windows portable packaging | 90% | One-folder portable build launched and completed a full copied-album run on Windows. Single-EXE bootstrap and extraction tests are present in source, but this new packaging path has not yet passed a fresh GitHub run or Windows acceptance. |
+| Windows portable packaging | 92% | One-folder portable build passed a full copied-album run on Windows. Single-EXE bootstrap, extraction tests, fresh GitHub test suite, self-extracting EXE build and artifact upload all passed; clean-folder Windows extraction acceptance is pending. |
 | Standalone GUI workflow | 80% | Manual album workflow passed a real portable test. Two-mode home screen implemented; console suppression awaits rebuilt-app confirmation. |
 | Lidarr integration engine | 70% | Event adapter, file-settling logic and portable headless invocation path implemented. Actual service identity, permissions and real staging acceptance remain. |
 | GUI-based Lidarr setup and management | 40% | Two-mode navigation, standard local config discovery, authenticated API test and managed script-path handoff implemented. Full setup wizard and automation controls remain. |
-| Release readiness | 25% | Release workflow and EXE packaging are prepared, but the latest source commit has no GitHub checks; a fresh Windows test/build and extracted-app acceptance are still required. |
+| Release readiness | 40% | Fresh manual GitHub workflow passed tests and built/uploaded the single-EXE artifact. User acceptance of extraction and launch is pending; release tag and final publication remain. |
 
 ## Current milestone
 
@@ -75,9 +75,13 @@ A dedicated Windows beta-release workflow has been prepared. It is intentionally
 - A manual workflow dispatch for a temporary build artifact; or
 - A version tag matching `v*-beta.*`, which builds, runs the test suite, packages the one-folder portable application inside a single self-extracting Windows EXE, calculates its SHA-256 digest for the release notes, and publishes a GitHub prerelease. When run from a new empty folder, the launcher creates `NovaTag.exe`, `_internal`, `Dependencies`, `RuntimeData`, `PORTABLE-README.txt` and the Lidarr script beside the downloaded launcher, then starts the application. No ZIP download or manual extraction is required.
 
-The intended release asset is one versioned `.exe` only. It embeds the portable application payload and extracts the application folders beside itself on first launch. Source review confirms the bootstrap rejects absolute/traversal paths and refuses to overwrite existing files; its automated tests cover traversal rejection, expected extraction layout and overwrite refusal. These are source-level findings, not a substitute for executing the Windows workflow and testing the actual EXE. A single executable is simpler to distribute; download speed still depends on GitHub and network conditions.
+The intended release asset is one versioned `.exe` only. It embeds the portable application payload and extracts the application folders beside itself on first launch. Source review confirms the bootstrap rejects absolute/traversal paths and refuses to overwrite existing files; its automated tests cover traversal rejection, expected extraction layout and overwrite refusal. The fresh manual workflow run 52160540694 passed the full test suite, built the one-folder application and self-extracting EXE, and uploaded the artifact. The artifact is 153,484,854 bytes (about 153 MB), SHA-256 `657a0b12bc6376e9af9d05c057bd53ba98831db38934dbbc1607fb9785f84757`, and expires 2027-01-03. Clean-folder Windows extraction and launch acceptance are still pending.
 
-The existing tag `v0.1.0-beta.1` points to the initial packaging-workflow commit. Its first workflow run (52157876030) failed during the test-suite step, so the build and publishing steps were skipped. The two reported test issues (a helper accidentally collected as a pytest test, and a UTF-8 fixture read using the Windows default encoding) have been corrected in the development branch. However, the current branch head `c1af93c3fb1ea9a2516cf6ff709d3e0dc1fc6beb` has zero GitHub check runs and no status checks; the earlier green CI results belong to an older commit and do not validate the current bootstrap. A new manual workflow run and Windows extraction acceptance are required. Static source review of the bootstrap, build script, dependency resolution and workflow found the expected path-traversal rejection, overwrite refusal, staged extraction, executable check, bundled FFmpeg lookup and EXE-only artifact packaging; these checks do not replace execution of the workflow. Do not move the existing tag; use a new beta tag after the corrected source is validated. The existing GitHub Release has no assets and an empty description, and is not a completed beta release.
+The existing tag `v0.1.0-beta.1` points to the initial packaging-workflow commit and its first run (52157876030) failed during testing. The test issues were corrected. The latest application-code commit tested by the successful manual run was `762d2723635f6d983b29a9f8d9abf09cffc5ed05`; run 52160540694 completed successfully on `feature/animated-webp-size-limit`. All test, build, self-extracting EXE and artifact-upload steps passed. The release-publishing step was correctly skipped because this was a manual build, not a tag push. Do not move the existing tag; use a new beta tag after clean-folder Windows acceptance and merging the validated code. The existing `v0.1.0-beta.1` release is not the completed beta release.
+
+## Licence and documentation
+
+The public repository now includes the **PolyForm Noncommercial License 1.0.0** in `LICENSE`. The README explains that use, modification and redistribution are permitted for noncommercial purposes and that commercial use is prohibited. This is a source-code licence with a noncommercial restriction, not an OSI-approved open-source licence.
 
 ## Product direction
 
@@ -126,7 +130,7 @@ Estimates are engineering time, not elapsed calendar time. They may change as Wi
 
 ## Next objectives
 
-1. Run the beta workflow manually on the current feature branch, inspect the test/build result and validate the downloaded EXE from a clean empty folder. Do not retarget the existing `v0.1.0-beta.1` tag; after merging validated code to `main`, publish using a new beta tag.
+1. Complete Windows acceptance of the successfully built single-EXE artifact in a clean empty folder: confirm extraction, application launch, responsiveness and no overwrite of existing files. Do not retarget the existing `v0.1.0-beta.1` tag; after acceptance and merging validated code to `main`, publish using a new beta tag.
 2. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
 3. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
 4. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
