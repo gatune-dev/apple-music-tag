@@ -83,6 +83,19 @@ def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path
     assert target.read_bytes() == b"previous valid artwork"
     assert list(tmp_path.glob('.webp-attempt-*')) == []
 
+def _valid_webp_loop_fixture(loop_count=0):
+    animation = b"ANIM" + (6).to_bytes(4, "little") + b"\x00\x00\x00\x00" + loop_count.to_bytes(2, "little")
+    payload = b"WEBP" + animation
+    return b"RIFF" + len(payload).to_bytes(4, "little") + payload
+
+def test_webp_container_requires_infinite_loop(tmp_path):
+    path = tmp_path / "loop.webp"
+    path.write_bytes(_valid_webp_loop_fixture())
+    motion_artwork._validate_webp_infinite_loop(path)
+    path.write_bytes(_valid_webp_loop_fixture(loop_count=2))
+    with pytest.raises(RuntimeError, match="loop indefinitely"):
+        motion_artwork._validate_webp_infinite_loop(path)
+
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
     monkeypatch, tmp_path
 ):
@@ -95,6 +108,16 @@ def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
         motion_artwork, "_select_highest_quality_hls_variant", lambda url: url
     )
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [{}, {}],
+            "duration_seconds": 2.0,
+        },
+    )
 
     def fake_run(command):
         if command[-1].endswith(".mp4"):
@@ -261,6 +284,16 @@ def test_animated_cover_reports_progress_stages(monkeypatch, tmp_path):
         motion_artwork, "_select_highest_quality_hls_variant", lambda url: url
     )
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [{}, {}],
+            "duration_seconds": 2.0,
+        },
+    )
 
     def fake_run(command):
         Path(command[-1]).write_bytes(b"generated animated image" * 100)
@@ -324,6 +357,16 @@ def test_legacy_cached_original_is_moved_into_album(monkeypatch, tmp_path):
     legacy.write_bytes(b"legacy original video" * 100)
     monkeypatch.setattr(dependencies, "app_data_directory", lambda: app_data)
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [{}, {}],
+            "duration_seconds": 2.0,
+        },
+    )
 
     result = motion_artwork._retrieve_source_video(
         "ffmpeg",
