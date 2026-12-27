@@ -1,9 +1,9 @@
 # Project Status
 
 **Project:** Nova Tag  
-**Status:** Active development — first public portable beta build pipeline prepared  
+**Status:** Active development — single-EXE beta packaging prepared; release blocked pending fresh Windows validation  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **66%**  
+**Estimated overall implementation progress:** **67%**  
 **Estimated remaining engineering effort:** **16–29 hours**, plus Windows acceptance and beta feedback
 
 ## Overall progress
@@ -73,11 +73,11 @@ This removes the development-only `.venv` assumption from the portable integrati
 
 A dedicated Windows beta-release workflow has been prepared. It is intentionally triggered only by:
 - A manual workflow dispatch for a temporary build artifact; or
-- A version tag matching `v*-beta.*`, which builds, runs the test suite, packages the portable folder as a ZIP, generates a SHA-256 checksum, and publishes a GitHub prerelease.
+- A version tag matching `v*-beta.*`, which builds, runs the test suite, packages the one-folder portable application inside a single self-extracting Windows EXE, calculates its SHA-256 digest for the release notes, and publishes a GitHub prerelease. When run from a new empty folder, the launcher creates `NovaTag.exe`, `_internal`, `Dependencies`, `RuntimeData`, `PORTABLE-README.txt` and the Lidarr script beside the downloaded launcher, then starts the application. No ZIP download or manual extraction is required.
 
-The release asset is a versioned ZIP rather than a short-lived Actions artifact. This makes the download stable and easier to share; download speed depends on GitHub/network conditions and is not guaranteed to improve.
+The intended release asset is one versioned `.exe` only. It embeds the portable application payload and extracts the application folders beside itself on first launch. A single executable is simpler to distribute; download speed still depends on GitHub and network conditions.
 
-The proposed first beta is an early public test build, not a stable release. Its release notes clearly state that Lidarr automation is experimental and that service permissions and full end-to-end integration have not yet passed acceptance. A beta tag should be published only after the release workflow completes successfully.
+The first tag `v0.1.0-beta.1` currently points to the initial packaging-workflow commit. Its first workflow run failed before packaging: one helper function was collected as a pytest test, and a UTF-8 synthetic fixture was read using the Windows default encoding. Both causes have been corrected on the development branch. The release tag must be retargeted to the corrected source and workflow, then the Windows tests/build must pass before assets are published. The GitHub Release itself currently has no assets and an empty description; it is not yet a completed beta release.
 
 ## Product direction
 
@@ -105,14 +105,14 @@ The GUI must never move accepted albums into the main Navidrome library or chang
 - GUI-based initial Lidarr discovery and authenticated API connection test.
 - Portable headless event dispatch and generated custom-script launcher.
 - Windows subprocess console suppression helper.
-- Dedicated Windows beta release workflow with versioned ZIP and SHA-256 asset.
+- Dedicated Windows beta release workflow for a single self-extracting EXE, with SHA-256 recorded in release notes. The bootstrap extraction logic and safety tests are implemented; fresh Windows validation is pending.
 - `Start_Nova_Tag.bat` remains in the official repository until the full portable release makes it unnecessary.
 
 ## Remaining objectives and estimated effort
 
 | Objective | Estimated engineering effort |
 |---|---:|
-| Build and verify first public beta; confirm console suppression and release ZIP/checksum | 1–2 hours |
+| Build and verify first public beta EXE; confirm extraction, console suppression and checksum | 1–2 hours |
 | Additional animated-artwork edge cases on Windows | 1–3 hours |
 | Finish manual GUI usability and acceptance | 1–2 hours |
 | Lidarr setup wizard: manual fallback, secure key handling, connection persistence and status | 3–5 hours |
@@ -126,7 +126,7 @@ Estimates are engineering time, not elapsed calendar time. They may change as Wi
 
 ## Next objectives
 
-1. Publish the first beta only after the tagged Windows build and tests succeed.
+1. Retarget `v0.1.0-beta.1` to the corrected source snapshot, then publish the single-EXE beta only after the Windows tests and extraction/build checks succeed.
 2. Complete Lidarr setup: manual connection fallback when auto-discovery cannot read a nonstandard configuration; persist connection settings safely; never expose or log the API key.
 3. Implement GUI-managed custom-script registration/configuration with clear validation and rollback, or a guided handoff where the Lidarr API does not safely support registration.
 4. Discover the actual Lidarr service/process identity and check access to the portable executable, runtime, application data and imported album folders.
