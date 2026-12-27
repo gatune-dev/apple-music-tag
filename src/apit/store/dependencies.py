@@ -13,6 +13,8 @@ import platform
 import re
 import shutil
 import subprocess
+
+from apit.process import run_hidden
 import sys
 import tempfile
 from urllib.request import urlopen
@@ -117,10 +119,28 @@ def dependency_directory() -> Path:
     return app_data_directory() / "Dependencies"
 
 
+def bundled_dependency_directories() -> tuple[Path, ...]:
+    """Return dependency roots embedded beside or inside a frozen application."""
+    roots: list[Path] = []
+    extraction_root = getattr(sys, "_MEIPASS", None)
+    if extraction_root:
+        roots.append(Path(extraction_root) / "Dependencies")
+    if getattr(sys, "frozen", False):
+        roots.append(Path(sys.executable).resolve().parent / "Dependencies")
+    else:
+        project_root = Path(__file__).resolve().parents[3]
+        roots.append(project_root / "Dependencies")
+    return tuple(dict.fromkeys(roots))
+
+
 def _managed_executable(name: str) -> Path | None:
     exe = f"{name}.exe" if os.name == "nt" else name
-    candidate = dependency_directory() / "ffmpeg" / "bin" / exe
-    return candidate if candidate.is_file() else None
+    dependency_roots = (*bundled_dependency_directories(), dependency_directory())
+    for root in dependency_roots:
+        candidate = root / "ffmpeg" / "bin" / exe
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def resolve_executable(name: str) -> str | None:
@@ -151,7 +171,7 @@ def check_dependency(spec: DependencySpec) -> DependencyCheck:
             )
         try:
             # The executable comes from the managed folder or PATH; no shell is used.
-            result = subprocess.run(  # noqa: S603 - trusted executable and fixed arguments.
+            result = run_hidden(  # noqa: S603 - trusted executable and fixed arguments.
                 [location, "-version"],
                 check=False,
                 capture_output=True,

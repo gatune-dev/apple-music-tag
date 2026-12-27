@@ -1,4 +1,6 @@
 from pathlib import Path
+import shutil
+import subprocess
 import json
 from email.message import Message
 from urllib.error import HTTPError
@@ -8,7 +10,7 @@ import pytest
 from apit.store import motion_artwork
 
 
-def test_create_animated_cover_prefers_validated_webp_and_preserves_originals(
+def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
     monkeypatch, tmp_path
 ):
     source = tmp_path / "01 - Track.m4a"
@@ -22,6 +24,19 @@ def test_create_animated_cover_prefers_validated_webp_and_preserves_originals(
         motion_artwork, "_select_highest_quality_hls_variant", lambda url: url
     )
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
     commands = []
 
     def fake_run(command):
@@ -29,33 +44,341 @@ def test_create_animated_cover_prefers_validated_webp_and_preserves_originals(
         Path(command[-1]).write_bytes(b"generated animated image" * 100)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-
+    validations = []
+    monkeypatch.setattr(
+        motion_artwork,
+        "_validate_animation",
+        lambda *args, **kwargs: validations.append((args, kwargs)),
+    )
     result = motion_artwork.create_animated_cover(
         123, "us", tmp_path, ffmpeg="ffmpeg", ffprobe="ffprobe"
     )
-
     assert result == tmp_path / "cover-animated.webp"
     assert result is not None
-    assert result.is_file()
-    assert source.read_bytes() == b"audio"
+    assert result.is_file() and source.read_bytes() == b"audio"
     assert len(commands) == 2
+    command = commands[1]
+    assert command[command.index("-c:v") + 1] == "libwebp_anim"
+    assert command[command.index("-quality") + 1] == "80"
+    assert command[command.index("-compression_level") + 1] == "4"
+    assert command[command.index("-lossless") + 1] == "0"
+    assert command[command.index("-fps_mode") + 1] == "passthrough"
+    assert command[command.index("-loop") + 1] == "0"
+    assert "-t" not in command and "-fs" not in command
+    assert validations[0][1]["expected_frames"] == 2
+    assert validations[0][1]["expected_duration"] == 2.0
+    assert validations[0][1]["expected_dimensions"] == (1024, 1024)
+    assert (tmp_path / "cover-animated-original.mp4").is_file()
+
+
+def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1600,
+            "height": 1600,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        output_size = 21 * 1024 * 1024 if len(commands) == 1 else 1024
+        Path(command[-1]).write_bytes(b"x" * output_size)
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+
+    def validate(path, **kwargs):
+        if path.stat().st_size > motion_artwork._MAX_WEBP_BYTES:
+            raise RuntimeError("oversized")
+
+    monkeypatch.setattr(motion_artwork, "_validate_animation", validate)
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+    assert len(commands) == 2
+    assert commands[0][commands[0].index("-quality") + 1] == "80"
+    assert commands[1][commands[1].index("-quality") + 1] == "75"
+    assert commands[1][commands[1].index("-compression_level") + 1] == "6"
+    assert target.is_file() and target.stat().st_size == 1024
+
+
+def test_webp_conversion_retries_after_encoder_timeout(monkeypatch, tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1024,
+            "height": 1024,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        if len(commands) == 1:
+            raise subprocess.TimeoutExpired(command, timeout=1)
+        Path(command[-1]).write_bytes(b"valid candidate")
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
+
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    assert len(commands) == 2
+    assert target.read_bytes() == b"valid candidate"
+
+
+def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
+    attempts = motion_artwork._conversion_attempts(2000, 1000)
+    assert attempts
+    for _quality, _effort, width, height in attempts:
+        assert min(width, height) >= 640
+        assert width / height == pytest.approx(2.0, abs=0.01)
+    small = motion_artwork._conversion_attempts(480, 320)
+    assert all(width <= 480 and height <= 320 for _, _, width, height in small)
+
+
+@pytest.mark.parametrize(
+    ("source_width", "source_height", "max_long_edge", "expected"),
+    [
+        (1600, 901, 1024, (1137, 640)),
+        (2000, 1001, 1024, (1279, 640)),
+        (1024, 683, 1024, (1024, 683)),
+        (2000, 1000, 1281, (1281, 641)),
+    ],
+)
+def test_webp_dimensions_match_ffmpeg_aspect_ratio_rounding(
+    source_width, source_height, max_long_edge, expected
+):
     assert (
-        commands[0][commands[0].index("-i") + 1] == "https://cdn.apple.com/motion.m3u8"
+        motion_artwork._webp_dimensions(source_width, source_height, max_long_edge)
+        == expected
     )
-    assert commands[0][commands[0].index("-c:v") + 1] == "copy"
-    assert commands[1][commands[1].index("-c:v") + 1] == "libwebp_anim"
-    assert commands[1][commands[1].index("-quality") + 1] == "90"
-    assert commands[1][commands[1].index("-compression_level") + 1] == "4"
-    assert "-lossless" not in commands[1]
-    assert commands[1][commands[1].index("-fps_mode") + 1] == "passthrough"
-    assert commands[1][commands[1].index("-t") + 1] == "30"
-    assert commands[1][commands[1].index("-vf") + 1] == (
-        "scale='min(1024,iw)':-2:flags=lanczos"
+
+
+def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    target.write_bytes(b"previous valid artwork")
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1024,
+            "height": 1024,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
     )
-    assert commands[1][commands[1].index("-fs") + 1] == str(18 * 1024 * 1024)
-    master = tmp_path / "cover-animated-original.mp4"
-    assert master.is_file()
-    assert master.read_bytes() == b"generated animated image" * 100
+
+    def fail_attempt(command):
+        Path(command[-1]).write_bytes(b"bad")
+        raise RuntimeError("encoder failed")
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fail_attempt)
+    with pytest.raises(RuntimeError, match="20 MB"):
+        motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+    assert target.read_bytes() == b"previous valid artwork"
+    assert list(tmp_path.glob(".webp-attempt-*")) == []
+
+
+def test_oversized_retries_never_replace_previous_artwork(monkeypatch, tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    target.write_bytes(b"previous valid artwork")
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1024,
+            "height": 1024,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"oversized candidate")
+
+    def reject_candidate(path, **kwargs):
+        if path.stat().st_size > 8:
+            raise RuntimeError("oversized")
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", reject_candidate)
+
+    with pytest.raises(RuntimeError, match="20 MB"):
+        motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    assert len(commands) == len(motion_artwork._conversion_attempts(1024, 1024))
+    assert target.read_bytes() == b"previous valid artwork"
+    assert list(tmp_path.glob(".webp-attempt-*")) == []
+
+
+def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=False):
+    flags = 0x02 | (0x10 if alpha else 0)
+    vp8x = (
+        bytes((flags, 0, 0, 0))
+        + (639).to_bytes(3, "little")
+        + (639).to_bytes(3, "little")
+    )
+    extended_header = b"VP8X" + len(vp8x).to_bytes(4, "little") + vp8x
+    animation = (
+        b"ANIM"
+        + (6).to_bytes(4, "little")
+        + b"\x00\x00\x00\x00"
+        + loop_count.to_bytes(2, "little")
+    )
+    frames = b"".join(
+        (
+            b"ANMF"
+            + (26).to_bytes(4, "little")
+            + b"\x00" * 12
+            + duration_ms.to_bytes(3, "little")
+            + b"\x00"
+            + b"VP8 "
+            + (1).to_bytes(4, "little")
+            + b"x"
+            + b"\x00"
+        )
+        for duration_ms in frame_durations
+    )
+    padding = b"JUNK" + (100).to_bytes(4, "little") + b"x" * 100
+    payload = b"WEBP" + extended_header + animation + frames + padding
+    return b"RIFF" + len(payload).to_bytes(4, "little") + payload
+
+
+def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+    source = tmp_path / "source.mp4"
+    subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
+        [
+            ffmpeg,
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x640:rate=2:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    target = tmp_path / "cover-animated.webp"
+    motion_artwork._convert_to_webp(ffmpeg, ffprobe, source, target)
+    assert target.is_file()
+    assert target.stat().st_size <= motion_artwork._MAX_WEBP_BYTES
+    info = motion_artwork._validate_animation(
+        target,
+        expected_frames=4,
+        expected_duration=2.0,
+        expected_dimensions=(640, 640),
+        expected_frame_durations=[0.5, 0.5, 0.5, 0.5],
+    )
+    assert info["width"] == 640
+    assert info["height"] == 640
+
+
+def test_real_ffmpeg_encoder_preserves_non_square_webp_dimensions(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+    source = tmp_path / "source-portrait-ratio.mp4"
+    subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
+        [
+            ffmpeg,
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=1600x901:rate=2:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv444p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    target = tmp_path / "cover-animated.webp"
+    motion_artwork._convert_to_webp(ffmpeg, ffprobe, source, target)
+    info = motion_artwork._validate_animation(
+        target,
+        expected_frames=4,
+        expected_duration=2.0,
+        expected_dimensions=(1137, 640),
+        expected_frame_durations=[0.5, 0.5, 0.5, 0.5],
+    )
+    assert info["width"] == 1137
+    assert info["height"] == 640
+
+
+def test_webp_container_requires_infinite_loop(tmp_path):
+    path = tmp_path / "loop.webp"
+    path.write_bytes(_valid_webp_loop_fixture())
+    motion_artwork._validate_webp_infinite_loop(path)
+    path.write_bytes(_valid_webp_loop_fixture(loop_count=2))
+    with pytest.raises(RuntimeError, match="loop indefinitely"):
+        motion_artwork._validate_webp_infinite_loop(path)
+
+
+def test_animation_validation_checks_frame_timing_and_transparency(tmp_path):
+    path = tmp_path / "animated.webp"
+    path.write_bytes(_valid_webp_loop_fixture(alpha=True))
+    result = motion_artwork._validate_animation(
+        path,
+        expected_frames=2,
+        expected_duration=1.0,
+        expected_dimensions=(640, 640),
+        expected_frame_durations=[0.5, 0.5],
+        expected_alpha=True,
+    )
+    assert result["has_alpha"] is True
+    with pytest.raises(RuntimeError, match="frame timing changed"):
+        motion_artwork._validate_animation(path, expected_frame_durations=[0.5, 0.7])
 
 
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
@@ -70,6 +393,19 @@ def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
         motion_artwork, "_select_highest_quality_hls_variant", lambda url: url
     )
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
 
     def fake_run(command):
         if command[-1].endswith(".mp4"):
@@ -142,24 +478,11 @@ def test_motion_artwork_rejects_non_https_stream_url(monkeypatch):
     assert motion_artwork._motion_hls_url(123, "us") is None
 
 
-def test_animation_validation_rejects_single_frame(monkeypatch, tmp_path):
+def test_animation_validation_rejects_single_frame(tmp_path):
     target = tmp_path / "cover-animated.webp"
-    target.write_bytes(b"x" * 200)
-
-    class Result:
-        stdout = json.dumps(
-            {
-                "streams": [{"codec_name": "webp", "width": 512, "height": 512}],
-                "frames": [{"media_type": "video"}],
-            }
-        )
-
-    monkeypatch.setattr(
-        motion_artwork.subprocess, "run", lambda *args, **kwargs: Result()
-    )
-
+    target.write_bytes(_valid_webp_loop_fixture(frame_durations=(1000,)))
     with pytest.raises(RuntimeError, match="at least two"):
-        motion_artwork._validate_animation("ffprobe", target, "webp")
+        motion_artwork._validate_animation(target)
 
 
 def test_request_bytes_retries_temporary_apple_server_errors(monkeypatch):
@@ -236,12 +559,27 @@ def test_animated_cover_reports_progress_stages(monkeypatch, tmp_path):
         motion_artwork, "_select_highest_quality_hls_variant", lambda url: url
     )
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
 
     def fake_run(command):
         Path(command[-1]).write_bytes(b"generated animated image" * 100)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
     progress = []
 
     result = motion_artwork.create_animated_cover(
@@ -254,12 +592,13 @@ def test_animated_cover_reports_progress_stages(monkeypatch, tmp_path):
     )
 
     assert result == tmp_path / "cover-animated.webp"
-    assert progress == [
+    assert progress[:3] == [
         "Getting animated cover details from Apple Music…",
         "Getting animated cover video from Apple Music…",
         "Converting animated cover… this can take several minutes.",
-        "Validating and saving animated cover…",
     ]
+    assert any(message.startswith("Optimising animated cover") for message in progress)
+    assert progress[-1] == "Validating and saving animated cover…"
 
 
 def test_existing_album_local_original_is_reused_and_validated(monkeypatch, tmp_path):
@@ -298,6 +637,16 @@ def test_legacy_cached_original_is_moved_into_album(monkeypatch, tmp_path):
     legacy.write_bytes(b"legacy original video" * 100)
     monkeypatch.setattr(dependencies, "app_data_directory", lambda: app_data)
     monkeypatch.setattr(motion_artwork, "_validate_source_video", lambda *args: None)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1080,
+            "height": 1080,
+            "frames": [{}, {}],
+            "duration_seconds": 2.0,
+        },
+    )
 
     result = motion_artwork._retrieve_source_video(
         "ffmpeg",

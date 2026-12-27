@@ -8,6 +8,7 @@ import queue
 import sys
 import threading
 import traceback
+from apit.gui_logging import format_log_entry
 from pathlib import Path
 
 
@@ -141,8 +142,12 @@ def choose_edition_dialog(root, tk, ttk, candidates, format_candidate):
 
 def main() -> None:
     """Open the GUI and run the same album-finalization engine as Lidarr."""
-    from apit.gui_runtime import configure_tcl_tk_environment
+    from apit.gui_runtime import (
+        configure_portable_data_directory,
+        configure_tcl_tk_environment,
+    )
 
+    configure_portable_data_directory()
     configure_tcl_tk_environment()
 
     import tkinter as tk
@@ -155,6 +160,7 @@ def main() -> None:
     from apit.file_types import file_types
     from apit.store.album_search import CandidateScore
     from apit.store.processing_state import ProcessingStateStore
+    from apit.lidarr_connection import discover_lidarr, check_lidarr_connection
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
@@ -226,7 +232,14 @@ def main() -> None:
     running = False
 
     frame = ttk.Frame(root, padding=12)
-    frame.pack(fill="both", expand=True)
+    navigation = ttk.Frame(frame)
+    navigation.pack(fill="x", pady=(0, 12))
+    ttk.Button(navigation, text="Home", command=lambda: show_view(home_frame)).pack(side="left")
+    ttk.Button(
+        navigation,
+        text="Lidarr integration",
+        command=lambda: (show_view(lidarr_frame), refresh_lidarr()),
+    ).pack(side="left", padx=(8, 0))
     ttk.Label(frame, text="Album folder").pack(anchor="w")
     folder_row = ttk.Frame(frame)
     folder_row.pack(fill="x", pady=(4, 10))
@@ -263,9 +276,21 @@ def main() -> None:
 
     def append_log(message: str) -> None:
         log.configure(state="normal")
-        log.insert("end", message + "\n")
+        log.insert("end", format_log_entry(message) + "\n")
         log.see("end")
         log.configure(state="disabled")
+
+    def copy_log() -> None:
+        append_log("Manual album log copied to the clipboard.")
+        content = log.get("1.0", "end-1c")
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(content)
+            root.update_idletasks()
+            status_value.set("Manual album log copied to the clipboard.")
+        except Exception as error:
+            status_value.set("Could not copy the log. See the log for details.")
+            append_log(f"Clipboard copy failed: {error}")
 
     controls = ttk.Frame(frame)
     controls.pack(fill="x", pady=(10, 0))
@@ -273,6 +298,9 @@ def main() -> None:
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
+    ttk.Button(controls, text="Copy log", command=copy_log).pack(
+        side="left", padx=(8, 0)
+    )
     ttk.Label(controls, textvariable=status_value).pack(side="left", padx=(12, 0))
     progress_bar = ttk.Progressbar(
         controls, mode="indeterminate", length=150, maximum=100
@@ -333,6 +361,208 @@ def main() -> None:
     preview_button.configure(command=lambda: start(preview_only=True))
     process_button.configure(command=lambda: start(preview_only=False))
 
+    # The home screen makes the two supported operating modes explicit.
+    home_frame = ttk.Frame(root, padding=28)
+    ttk.Label(home_frame, text="Nova Tag", font=("Segoe UI", 22, "bold")).pack(anchor="w")
+    ttk.Label(
+        home_frame,
+        text="Choose how you want to use Nova Tag.",
+        font=("Segoe UI", 11),
+    ).pack(anchor="w", pady=(4, 24))
+    ttk.Button(
+        home_frame,
+        text="Manual album tagging",
+        command=lambda: show_view(frame),
+    ).pack(fill="x", ipady=14, pady=(0, 12))
+    ttk.Button(
+        home_frame,
+        text="Lidarr integration",
+        command=lambda: (show_view(lidarr_frame), refresh_lidarr()),
+    ).pack(fill="x", ipady=14)
+    ttk.Label(
+        home_frame,
+        text="Process individual albums yourself, or connect Lidarr for post-import automation.",
+        wraplength=560,
+    ).pack(anchor="w", pady=(18, 0))
+
+    lidarr_frame = ttk.Frame(root, padding=24)
+    ttk.Label(lidarr_frame, text="Lidarr integration", font=("Segoe UI", 18, "bold")).pack(anchor="w")
+    ttk.Label(
+        lidarr_frame,
+        text="Nova Tag can look for a local Lidarr installation and test its API connection.",
+        wraplength=650,
+    ).pack(anchor="w", pady=(8, 18))
+    lidarr_status = tk.StringVar(value="Not checked yet.")
+    lidarr_address = tk.StringVar(value="No Lidarr instance detected.")
+    lidarr_version = tk.StringVar(value="")
+    ttk.Label(lidarr_frame, text="Discovery").pack(anchor="w")
+    ttk.Label(lidarr_frame, textvariable=lidarr_address, wraplength=650).pack(anchor="w", pady=(4, 12))
+    ttk.Label(lidarr_frame, text="Connection test").pack(anchor="w")
+    ttk.Label(lidarr_frame, textvariable=lidarr_status, wraplength=650).pack(anchor="w", pady=(4, 4))
+    ttk.Label(lidarr_frame, textvariable=lidarr_version).pack(anchor="w", pady=(0, 12))
+    ttk.Label(lidarr_frame, text="Connection and integration log").pack(anchor="w", pady=(8, 4))
+    lidarr_log_frame = ttk.Frame(lidarr_frame)
+    lidarr_log_frame.pack(fill="both", expand=True, pady=(0, 8))
+    lidarr_log = tk.Text(
+        lidarr_log_frame,
+        wrap="word",
+        state="disabled",
+        height=12,
+        background="#17191c",
+        foreground="#e8eaed",
+        insertbackground="#e8eaed",
+        selectbackground="#3c526f",
+        relief="flat",
+        padx=8,
+        pady=8,
+    )
+    lidarr_log.pack(side="left", fill="both", expand=True)
+    lidarr_log_scrollbar = ttk.Scrollbar(
+        lidarr_log_frame, orient="vertical", command=lidarr_log.yview
+    )
+    lidarr_log.configure(yscrollcommand=lidarr_log_scrollbar.set)
+    lidarr_log_scrollbar.pack(side="right", fill="y")
+
+    def append_lidarr_log(message: str) -> None:
+        lidarr_log.configure(state="normal")
+        lidarr_log.insert("end", format_log_entry(message) + chr(10))
+        lidarr_log.see("end")
+        lidarr_log.configure(state="disabled")
+
+    def copy_lidarr_log() -> None:
+        append_lidarr_log("Lidarr integration log copied to the clipboard.")
+        content = lidarr_log.get("1.0", "end-1c")
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(content)
+            root.update_idletasks()
+            lidarr_status.set("Lidarr log copied to the clipboard.")
+        except Exception as error:
+            lidarr_status.set("Could not copy the Lidarr log. See the log for details.")
+            append_lidarr_log(f"Clipboard copy failed: {error}")
+
+    append_lidarr_log("Lidarr integration diagnostics opened. API keys and other secrets are never written to this log.")
+
+    lidarr_log_actions = ttk.Frame(lidarr_frame)
+    lidarr_log_actions.pack(fill="x", pady=(0, 8))
+    ttk.Button(
+        lidarr_log_actions, text="Copy log", command=copy_lidarr_log
+    ).pack(side="left")
+
+    ttk.Label(lidarr_frame, text="Integration script").pack(anchor="w")
+    lidarr_script_path = (
+        Path(sys.executable).resolve().parent / "Lidarr Custom Script.bat"
+        if getattr(sys, "frozen", False)
+        else None
+    )
+    lidarr_script_text = tk.StringVar(
+        value=(
+            str(lidarr_script_path)
+            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            else "Available after building the portable application."
+        )
+    )
+    ttk.Label(
+        lidarr_frame,
+        textvariable=lidarr_script_text,
+        wraplength=650,
+    ).pack(anchor="w", pady=(4, 6))
+
+    def copy_lidarr_script_path() -> None:
+        if lidarr_script_path is None or not lidarr_script_path.is_file():
+            lidarr_status.set("The managed script is not present in this build yet.")
+            append_lidarr_log("Cannot copy the integration script path: managed script is not present in this build.")
+            return
+        root.clipboard_clear()
+        root.clipboard_append(str(lidarr_script_path))
+        lidarr_status.set("Integration script path copied. Add it in Lidarr under Settings > Connect > Custom Script.")
+        append_lidarr_log(f"Integration script path copied: {lidarr_script_path}")
+
+    copy_script_button = ttk.Button(
+        lidarr_frame,
+        text="Copy integration script path",
+        command=copy_lidarr_script_path,
+        state=(
+            "normal"
+            if lidarr_script_path is not None and lidarr_script_path.is_file()
+            else "disabled"
+        ),
+    )
+    copy_script_button.pack(anchor="w", pady=(0, 12))
+    lidarr_test_button = ttk.Button(lidarr_frame, text="Test connection")
+    lidarr_test_button.pack(anchor="w")
+    ttk.Button(lidarr_frame, text="Detect Lidarr again", command=lambda: refresh_lidarr()).pack(anchor="w", pady=(8, 18))
+    ttk.Button(lidarr_frame, text="Back to home", command=lambda: show_view(home_frame)).pack(anchor="w")
+    ttk.Label(
+        lidarr_frame,
+        text="Connection testing is the first setup step. Script installation, service permissions and automation controls are still being built.",
+        wraplength=650,
+    ).pack(anchor="w", pady=(22, 0))
+
+    active_lidarr = {"connection": None}
+
+    def show_view(view) -> None:
+        for page in (home_frame, frame, lidarr_frame):
+            page.pack_forget()
+        view.pack(fill="both", expand=True)
+
+    def refresh_lidarr() -> None:
+        append_lidarr_log("Starting Lidarr configuration discovery.")
+        connection = discover_lidarr()
+        active_lidarr["connection"] = connection
+        lidarr_version.set("")
+        if connection is None:
+            lidarr_address.set(
+                "No standard local Lidarr configuration was found. Make sure Lidarr is installed on this PC."
+            )
+            lidarr_status.set("Not connected.")
+            lidarr_test_button.configure(state="disabled")
+            append_lidarr_log(
+                "No supported local Lidarr configuration was found. "
+                "Checked standard ProgramData and LocalAppData locations. "
+                "No API key or connection details were available."
+            )
+        else:
+            lidarr_address.set(
+                f"Found configuration: {connection.config_path}\\nAddress: {connection.base_url}"
+            )
+            lidarr_status.set("Configuration found. Ready to test the connection.")
+            lidarr_test_button.configure(state="normal")
+            append_lidarr_log(f"Configuration found: {connection.config_path}")
+            append_lidarr_log(f"Detected Lidarr address: {connection.base_url}")
+            append_lidarr_log(
+                "API key: loaded from the local configuration file; value is intentionally hidden."
+            )
+
+    def start_lidarr_test() -> None:
+        connection = active_lidarr["connection"]
+        if connection is None:
+            refresh_lidarr()
+            connection = active_lidarr["connection"]
+        if connection is None:
+            return
+        lidarr_test_button.configure(state="disabled")
+        lidarr_status.set("Testing connection…")
+        append_lidarr_log("Starting authenticated Lidarr connection test.")
+        append_lidarr_log(
+            f"Request: GET {connection.base_url.rstrip('/')}/api/v1/system/status"
+        )
+        append_lidarr_log("Authentication: X-Api-Key header (secret value not logged).")
+
+        def worker() -> None:
+            try:
+                result = check_lidarr_connection(connection)
+            except Exception:
+                result = None
+                events.put(("lidarr_test_error", traceback.format_exc()))
+            else:
+                events.put(("lidarr_tested", result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    lidarr_test_button.configure(command=start_lidarr_test)
+    show_view(home_frame)
+
     def poll() -> None:
         nonlocal running
         try:
@@ -352,6 +582,27 @@ def main() -> None:
                     if not progress_bar.winfo_ismapped():
                         progress_bar.pack(side="right", padx=(8, 0))
                         progress_bar.start(12)
+                elif event[0] == "lidarr_tested":
+                    result = event[1]
+                    lidarr_test_button.configure(state="normal")
+                    lidarr_status.set(result.message)
+                    append_lidarr_log(f"Connection test result: {'SUCCESS' if result.success else 'FAILED'}.")
+                    append_lidarr_log(f"Result: {result.message}")
+                    if result.success:
+                        details = f"Lidarr version {result.version}"
+                        append_lidarr_log(f"Detected Lidarr version: {result.version}")
+                        if result.instance_name:
+                            details += f" — {result.instance_name}"
+                            append_lidarr_log(f"Lidarr instance name: {result.instance_name}")
+                        lidarr_version.set(details)
+                    else:
+                        lidarr_version.set("")
+                    append_lidarr_log("Connection test finished.")
+                elif event[0] == "lidarr_test_error":
+                    lidarr_test_button.configure(state="normal")
+                    lidarr_status.set("The connection test encountered an unexpected error. See the log.")
+                    append_lidarr_log("Connection test failed with an unexpected exception.")
+                    append_lidarr_log(event[1])
                 elif event[0] == "finished":
                     result, error, was_preview = event[1:]
                     progress_bar.stop()
@@ -362,6 +613,7 @@ def main() -> None:
                     browse_button.configure(state="normal")
                     if error is not None:
                         status_value.set("Processing failed.")
+                        append_log(f"Run failed: {error}")
                         messagebox.showerror("Nova Tag error", str(error))
                     elif result is CommandResult.SUCCESS:
                         status_value.set(
@@ -369,10 +621,17 @@ def main() -> None:
                             if was_preview
                             else "Completed."
                         )
+                        append_log(
+                            "Preview completed successfully; no files were changed."
+                            if was_preview
+                            else "Album processing completed successfully."
+                        )
                     elif result is CommandResult.NEEDS_REVIEW:
                         status_value.set("Manual review is required.")
+                        append_log("Album processing finished: manual review is required.")
                     else:
                         status_value.set("Processing failed; see the log.")
+                        append_log(f"Album processing finished with result: {result}")
         except queue.Empty:
             pass
         root.after(100, poll)
@@ -392,7 +651,27 @@ def main() -> None:
     root.mainloop()
 
 
+def _run_lidarr_event() -> int:
+    """Run the Lidarr adapter headlessly and retain diagnostics beside the app."""
+    from contextlib import redirect_stderr, redirect_stdout
+
+    from apit.gui_runtime import configure_portable_data_directory
+    from apit.lidarr_integration import main as lidarr_main
+    from apit.store.dependencies import app_data_directory
+
+    data_directory = configure_portable_data_directory() or app_data_directory()
+    data_directory.mkdir(parents=True, exist_ok=True)
+    log_path = data_directory / "lidarr-integration.log"
+    with log_path.open("a", encoding="utf-8") as log_file:
+        log_file.write("\n--- Lidarr event invocation ---\n")
+        log_file.flush()
+        with redirect_stdout(log_file), redirect_stderr(log_file):
+            return lidarr_main()
+
+
 if __name__ == "__main__":
+    if "--lidarr-event" in sys.argv[1:]:
+        raise SystemExit(_run_lidarr_event())
     try:
         main()
     except Exception:

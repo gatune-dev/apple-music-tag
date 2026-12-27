@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 import subprocess
+
+from apit.process import run_hidden
 import tempfile
 import time
 from typing import Any
@@ -174,7 +177,7 @@ def _select_highest_quality_hls_variant(hls_url: str) -> str:
 
 
 def _run_ffmpeg(command: list[str]) -> None:
-    subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
         command,
         check=True,
         capture_output=True,
@@ -183,8 +186,23 @@ def _run_ffmpeg(command: list[str]) -> None:
     )
 
 
-def _validate_animation(ffprobe: str, path: Path, expected_codec: str) -> None:
-    result = subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+_MAX_WEBP_BYTES = 20_000_000
+_MIN_WEBP_SHORT_EDGE = 640
+_WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6))
+_WEBP_RESOLUTION_RETRIES = (
+    (900, 55),
+    (900, 50),
+    (800, 45),
+    (800, 40),
+    (720, 35),
+    (720, 30),
+    (640, 25),
+    (640, 20),
+)
+
+
+def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
+    result = run_hidden(  # noqa: S603 - FFprobe is resolved from managed tools or PATH.
         [
             ffprobe,
             "-v",
@@ -193,7 +211,8 @@ def _validate_animation(ffprobe: str, path: Path, expected_codec: str) -> None:
             "v:0",
             "-show_frames",
             "-show_entries",
-            "stream=codec_name,width,height:frame=media_type",
+            "stream=codec_name,width,height,duration,pix_fmt:format=duration:"
+            "frame=media_type,best_effort_timestamp_time,pkt_duration_time",
             "-of",
             "json",
             str(path),
@@ -201,81 +220,357 @@ def _validate_animation(ffprobe: str, path: Path, expected_codec: str) -> None:
         check=True,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=120,
     )
     payload: Any = json.loads(result.stdout)
     streams = payload.get("streams", []) if isinstance(payload, Mapping) else []
     frames = payload.get("frames", []) if isinstance(payload, Mapping) else []
     if not streams or not isinstance(streams[0], Mapping):
-        raise RuntimeError(
-            "FFprobe could not find a decodable video stream in the animated cover."
-        )
-    stream = streams[0]
-    if stream.get("codec_name") != expected_codec:
-        raise RuntimeError(
-            f"Expected animated {expected_codec} output; FFprobe found "
-            f"{stream.get('codec_name')!r}."
-        )
-    if not isinstance(frames, list) or len(frames) < 2:
-        raise RuntimeError(
-            f"Animated cover decoded only {len(frames) if isinstance(frames, list) else 0} "
-            "frames; at least two are required."
-        )
-    width, height = stream.get("width"), stream.get("height")
-    if (
-        not isinstance(width, int)
-        or not isinstance(height, int)
-        or width < 1
-        or height < 1
-        or width > 1024
-        or height > 1024
-    ):
-        raise RuntimeError(
-            f"Animated cover dimensions are invalid or exceed 1024 px: "
-            f"{width!r}x{height!r}."
-        )
+        raise TypeError("FFprobe could not find a video stream.")
+    stream = dict(streams[0])
+    if not isinstance(frames, list):
+        raise TypeError("FFprobe returned invalid video frame metadata.")
+    stream["frames"] = frames
+    format_data = payload.get("format", {})
+    duration_value = stream.get("duration")
+    if duration_value in (None, "N/A") and isinstance(format_data, Mapping):
+        duration_value = format_data.get("duration")
+    if not isinstance(duration_value, (str, int, float)):
+        raise TypeError("Could not determine animated-cover duration.")
+    try:
+        duration = float(str(duration_value))
+    except ValueError as error:
+        raise RuntimeError("Could not determine animated-cover duration.") from error
+    if duration <= 0:
+        raise RuntimeError("Animated-cover duration must be positive.")
+    stream["duration_seconds"] = duration
+    return stream
+
+
+def _frame_timestamps(frames: list[Any]) -> list[float]:
+    timestamps = []
+    for frame in frames:
+        if not isinstance(frame, Mapping):
+            raise TypeError("FFprobe returned invalid animation frame metadata.")
+        try:
+            timestamps.append(float(str(frame["best_effort_timestamp_time"])))
+        except (KeyError, ValueError) as error:
+            raise RuntimeError("Could not validate animation frame timing.") from error
+    return timestamps
+
+
+def _has_alpha(pixel_format: Any) -> bool:
+    value = str(pixel_format or "").casefold()
+    return value.startswith(
+        ("yuva", "gbrap", "rgba", "bgra", "argb", "abgr", "ya", "ayuv")
+    )
+
+
+def _webp_animation_info(path: Path) -> dict[str, Any]:
+    """Inspect WebP canvas, alpha, loop count, and every animation frame."""
+    data = path.read_bytes()
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        raise RuntimeError("Animated WebP has an invalid RIFF/WEBP container.")
+    if int.from_bytes(data[4:8], "little") + 8 != len(data):
+        raise RuntimeError("Animated WebP RIFF size does not match the file size.")
+    offset = 12
+    canvas: tuple[int, int] | None = None
+    has_alpha = False
+    animation_flag = False
+    loop_count: int | None = None
+    frame_durations: list[float] = []
+    while offset + 8 <= len(data):
+        chunk_type = data[offset : offset + 4]
+        chunk_size = int.from_bytes(data[offset + 4 : offset + 8], "little")
+        chunk_start = offset + 8
+        chunk_end = chunk_start + chunk_size
+        if chunk_end > len(data):
+            raise RuntimeError("Animated WebP contains a truncated RIFF chunk.")
+        if chunk_type == b"VP8X":
+            if chunk_size < 10:
+                raise RuntimeError("Animated WebP has an invalid VP8X header.")
+            flags = data[chunk_start]
+            animation_flag = bool(flags & 0x02)
+            has_alpha = bool(flags & 0x10)
+            width = 1 + int.from_bytes(
+                data[chunk_start + 4 : chunk_start + 7], "little"
+            )
+            height = 1 + int.from_bytes(
+                data[chunk_start + 7 : chunk_start + 10], "little"
+            )
+            canvas = (width, height)
+        elif chunk_type == b"ANIM":
+            if chunk_size < 6:
+                raise RuntimeError("Animated WebP has an invalid ANIM chunk.")
+            loop_count = int.from_bytes(
+                data[chunk_start + 4 : chunk_start + 6], "little"
+            )
+        elif chunk_type == b"ANMF":
+            if chunk_size < 24:
+                raise RuntimeError("Animated WebP has an invalid ANMF frame chunk.")
+            frame_x = 2 * int.from_bytes(data[chunk_start : chunk_start + 3], "little")
+            frame_y = 2 * int.from_bytes(
+                data[chunk_start + 3 : chunk_start + 6], "little"
+            )
+            frame_width = 1 + int.from_bytes(
+                data[chunk_start + 6 : chunk_start + 9], "little"
+            )
+            frame_height = 1 + int.from_bytes(
+                data[chunk_start + 9 : chunk_start + 12], "little"
+            )
+            if canvas is not None and (
+                frame_x + frame_width > canvas[0] or frame_y + frame_height > canvas[1]
+            ):
+                raise RuntimeError("Animated WebP frame exceeds its canvas dimensions.")
+            duration_ms = int.from_bytes(
+                data[chunk_start + 12 : chunk_start + 15], "little"
+            )
+            inner_offset = chunk_start + 16
+            has_image_data = False
+            while inner_offset + 8 <= chunk_end:
+                inner_type = data[inner_offset : inner_offset + 4]
+                inner_size = int.from_bytes(
+                    data[inner_offset + 4 : inner_offset + 8], "little"
+                )
+                inner_start = inner_offset + 8
+                inner_end = inner_start + inner_size
+                if inner_end > chunk_end:
+                    raise RuntimeError(
+                        "Animated WebP frame contains a truncated image chunk."
+                    )
+                if inner_type in (b"VP8 ", b"VP8L") and inner_size > 0:
+                    has_image_data = True
+                inner_offset = inner_end + (inner_size % 2)
+            if inner_offset != chunk_end:
+                raise RuntimeError("Animated WebP frame has malformed image chunks.")
+            if not has_image_data:
+                raise RuntimeError(
+                    "Animated WebP frame is missing its encoded image data."
+                )
+            frame_durations.append(duration_ms / 1000)
+        offset = chunk_end + (chunk_size % 2)
+    if offset != len(data):
+        raise RuntimeError("Animated WebP contains trailing or incomplete RIFF data.")
+    if canvas is None or canvas[0] < 1 or canvas[1] < 1:
+        raise RuntimeError("Animated WebP is missing its canvas dimensions.")
+    if not animation_flag:
+        raise RuntimeError("WebP canvas is not marked as animated.")
+    if loop_count is None:
+        raise RuntimeError("Animated WebP is missing its animation loop metadata.")
+    if loop_count != 0:
+        raise RuntimeError("Animated WebP must loop indefinitely.")
+    if len(frame_durations) < 2:
+        raise RuntimeError("Animated cover must contain at least two frames.")
+    return {
+        "width": canvas[0],
+        "height": canvas[1],
+        "has_alpha": has_alpha,
+        "loop_count": loop_count,
+        "frame_durations": frame_durations,
+    }
+
+
+def _validate_webp_infinite_loop(path: Path) -> None:
+    """Validate the WebP animation loop and frame chunks."""
+    _webp_animation_info(path)
+
+
+def _validate_animation(
+    path: Path,
+    *,
+    expected_frames: int | None = None,
+    expected_duration: float | None = None,
+    expected_dimensions: tuple[int, int] | None = None,
+    expected_frame_durations: list[float] | None = None,
+    expected_alpha: bool | None = None,
+    max_bytes: int = _MAX_WEBP_BYTES,
+) -> dict[str, Any]:
+    if not path.is_file():
+        raise RuntimeError("The animated-cover encoder produced no output file.")
     size = path.stat().st_size
     if size < 128:
         raise RuntimeError("The animated cover is unexpectedly small or empty.")
+    if size > max_bytes:
+        raise RuntimeError(
+            f"Animated WebP is {size / 1_000_000:.2f} MB; "
+            f"the maximum is {max_bytes / 1_000_000:.0f} MB."
+        )
+    info = _webp_animation_info(path)
+    frame_durations = info["frame_durations"]
+    frames = len(frame_durations)
+    if expected_frames is not None and frames != expected_frames:
+        raise RuntimeError(
+            f"Animation frame count changed from {expected_frames} to {frames}."
+        )
+    if (
+        expected_dimensions is not None
+        and (info["width"], info["height"]) != expected_dimensions
+    ):
+        raise RuntimeError(
+            f"Animated cover dimensions changed: expected {expected_dimensions[0]}x"
+            f"{expected_dimensions[1]}, got {info['width']}x{info['height']}."
+        )
+    if (
+        expected_duration is not None
+        and abs(sum(frame_durations) - expected_duration) > 0.10
+    ):
+        raise RuntimeError(
+            "Animation duration changed during conversion "
+            f"({expected_duration:.3f}s to {sum(frame_durations):.3f}s)."
+        )
+    if expected_frame_durations is not None and (
+        len(frame_durations) != len(expected_frame_durations)
+        or any(
+            abs(actual - expected) > 0.02
+            for actual, expected in zip(
+                frame_durations, expected_frame_durations, strict=True
+            )
+        )
+    ):
+        raise RuntimeError("Animation frame timing changed during conversion.")
+    if expected_alpha and not info["has_alpha"]:
+        raise RuntimeError("Animated WebP lost source transparency.")
+    return info
 
 
-def _convert_to_webp(ffmpeg: str, ffprobe: str, source: Path, target: Path) -> None:
-    """Create a high-quality WebP with bounded duration, dimensions, and size."""
-    _run_ffmpeg(
-        [
-            ffmpeg,
-            "-nostdin",
-            "-v",
-            "error",
-            "-y",
-            "-i",
-            str(source),
-            "-map",
-            "0:v:0",
-            "-an",
-            "-t",
-            "30",
-            "-vf",
-            "scale='min(1024,iw)':-2:flags=lanczos",
-            "-fps_mode",
-            "passthrough",
-            "-loop",
-            "0",
-            "-c:v",
-            "libwebp_anim",
-            "-quality",
-            "90",
-            "-compression_level",
-            "4",
-            "-fs",
-            str(18 * 1024 * 1024),
-            str(target),
-        ]
-    )
-    # Keep successful FFmpeg output even when FFprobe labels its codec "webp_anim".
-    # The user will inspect playback before any codec/container rewrite is considered.
-    if not target.is_file():
-        raise RuntimeError("FFmpeg did not produce the animated-cover output file.")
+def _webp_dimensions(
+    source_width: int, source_height: int, max_long_edge: int
+) -> tuple[int, int]:
+    short_edge = min(source_width, source_height)
+    long_edge = max(source_width, source_height)
+    minimum_short_edge = min(_MIN_WEBP_SHORT_EDGE, short_edge)
+    minimum_long_edge = math.ceil(minimum_short_edge * long_edge / short_edge)
+    target_long_edge = max(minimum_long_edge, min(long_edge, max_long_edge))
+    scale = target_long_edge / long_edge
+    # Match FFmpeg's scale-filter nearest-integer rounding. Flooring and then
+    # forcing even dimensions can make the expected canvas differ from FFmpeg's
+    # actual output, causing otherwise valid portrait/landscape encodes to fail.
+    width = max(1, math.floor(source_width * scale + 0.5))
+    height = max(1, math.floor(source_height * scale + 0.5))
+    return width, height
+
+
+def _conversion_attempts(
+    source_width: int, source_height: int
+) -> list[tuple[int, int, int, int]]:
+    attempts: list[tuple[int, int, int, int]] = []
+    seen: set[tuple[int, int, int, int]] = set()
+    for quality, effort in _WEBP_QUALITY_EFFORT:
+        width, height = _webp_dimensions(source_width, source_height, 1024)
+        attempt = (quality, effort, width, height)
+        if attempt not in seen:
+            attempts.append(attempt)
+            seen.add(attempt)
+    for max_edge, quality in _WEBP_RESOLUTION_RETRIES:
+        width, height = _webp_dimensions(source_width, source_height, max_edge)
+        attempt = (quality, 6, width, height)
+        if attempt not in seen:
+            attempts.append(attempt)
+            seen.add(attempt)
+    return attempts
+
+
+def _convert_to_webp(
+    ffmpeg: str,
+    ffprobe: str,
+    source: Path,
+    target: Path,
+    *,
+    progress_fn: Callable[[str], None] | None = None,
+) -> None:
+    """Retry lossy WebP encodes until a fully validated file fits the hard limit."""
+    source_probe = _probe_video(ffprobe, source)
+    source_width, source_height = source_probe.get("width"), source_probe.get("height")
+    if (
+        not isinstance(source_width, int)
+        or not isinstance(source_height, int)
+        or source_width <= 0
+        or source_height <= 0
+    ):
+        raise TypeError("The original motion video has invalid dimensions.")
+    source_frames = len(source_probe["frames"])
+    if source_frames < 2:
+        raise RuntimeError("Original motion video must contain at least two frames.")
+    source_duration = source_probe["duration_seconds"]
+    source_timestamps = _frame_timestamps(source_probe["frames"])
+    source_offsets = [
+        timestamp - source_timestamps[0] for timestamp in source_timestamps
+    ]
+    source_frame_durations = [
+        source_offsets[index + 1] - timestamp
+        for index, timestamp in enumerate(source_offsets[:-1])
+    ]
+    source_frame_durations.append(source_duration - source_offsets[-1])
+    source_has_alpha = _has_alpha(source_probe.get("pix_fmt"))
+    attempts = _conversion_attempts(source_width, source_height)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    last_error: Exception | None = None
+    with tempfile.TemporaryDirectory(
+        prefix=".webp-attempt-", dir=target.parent
+    ) as temp_dir:
+        temp_root = Path(temp_dir)
+        for index, (quality, effort, width, height) in enumerate(attempts, start=1):
+            candidate = temp_root / f"candidate-{index}.webp"
+            if progress_fn is not None:
+                progress_fn(
+                    f"Optimising animated cover (attempt {index}/{len(attempts)}; "
+                    f"quality {quality}; {width}x{height})…"
+                )
+            command = [
+                ffmpeg,
+                "-nostdin",
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(source),
+                "-map",
+                "0:v:0",
+                "-an",
+                "-vf",
+                f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos",
+                "-fps_mode",
+                "passthrough",
+                "-loop",
+                "0",
+                "-c:v",
+                "libwebp_anim",
+                "-lossless",
+                "0",
+                "-quality",
+                str(quality),
+                "-compression_level",
+                str(effort),
+                str(candidate),
+            ]
+            try:
+                _run_ffmpeg(command)
+                _validate_animation(
+                    candidate,
+                    expected_frames=source_frames,
+                    expected_duration=source_duration,
+                    expected_dimensions=(width, height),
+                    expected_frame_durations=source_frame_durations,
+                    expected_alpha=source_has_alpha,
+                )
+            except (
+                RuntimeError,
+                TypeError,
+                ValueError,
+                subprocess.CalledProcessError,
+                subprocess.TimeoutExpired,
+                OSError,
+            ) as error:
+                last_error = error
+                candidate.unlink(missing_ok=True)
+                continue
+            candidate.replace(target)
+            return
+        raise RuntimeError(
+            "Could not create a valid animated WebP within the 20 MB limit "
+            "without reducing the short edge below 640 px. "
+            f"Last attempt: {last_error}"
+        ) from last_error
 
 
 def _source_video_path(album_folder: Path) -> Path:
@@ -296,7 +591,7 @@ def _legacy_source_video_cache_path(album_id: int, storefront: str) -> Path:
 
 def _validate_source_video(ffprobe: str, ffmpeg: str, path: Path) -> None:
     """Probe and fully decode the retained MP4 before treating it as the original."""
-    result = subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    result = run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
         [
             ffprobe,
             "-v",
@@ -338,7 +633,7 @@ def _validate_source_video(ffprobe: str, ffmpeg: str, path: Path) -> None:
         raise RuntimeError(
             "The downloaded animated-cover master has invalid dimensions."
         )
-    subprocess.run(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
         [
             ffmpeg,
             "-nostdin",
@@ -491,7 +786,9 @@ def create_animated_cover(
         if progress_fn is not None:
             progress_fn("Converting animated cover… this can take several minutes.")
         webp_path = Path(temp_dir) / "cover-animated.webp"
-        _convert_to_webp(ffmpeg_path, ffprobe_path, source_path, webp_path)
+        _convert_to_webp(
+            ffmpeg_path, ffprobe_path, source_path, webp_path, progress_fn=progress_fn
+        )
         if progress_fn is not None:
             progress_fn("Validating and saving animated cover…")
         destination = folder / "cover-animated.webp"

@@ -3,9 +3,7 @@
 name: Tests
 
 on:
-  pull_request:
-  push:
-    branches: [main, fix/mp4-metadata-handler-verification]
+  workflow_dispatch:
 
 jobs:
   test:

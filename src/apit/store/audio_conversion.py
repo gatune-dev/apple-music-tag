@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import subprocess
+
+from apit.process import run_hidden
 import tempfile
 from typing import Any, NoReturn
 
@@ -134,7 +136,7 @@ def convert_flac_to_alac(
     for source, destination in zip(sources, destinations, strict=True):
         # Inspect the source first so we can explicitly map attached cover art.
         # Executable paths are resolved explicitly; arguments are passed without a shell.
-        source_probe = subprocess.run(  # noqa: S603 - trusted FFprobe executable and argument list.
+        source_probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
             [
                 ffprobe_path,
                 "-v",
@@ -191,7 +193,7 @@ def convert_flac_to_alac(
                 # FLAC cover art is already an image stream; copy it without re-encoding.
                 command.extend(["-c:v", "copy", "-disposition:v:0", "attached_pic"])
             command.extend(["-movflags", "+faststart", str(temporary_path)])
-            subprocess.run(  # noqa: S603 - trusted FFmpeg executable and argument list.
+            run_hidden(  # noqa: S603 - trusted FFmpeg executable and argument list.
                 command,
                 check=True,
                 capture_output=True,
@@ -201,7 +203,7 @@ def convert_flac_to_alac(
             # and validate them explicitly before the FLAC source can be deleted.
             _preserve_original_release_tags(source, temporary_path)
             # FFprobe is resolved from the managed dependency folder or PATH.
-            probe = subprocess.run(  # noqa: S603 - trusted FFprobe executable and argument list.
+            probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
                 [
                     ffprobe_path,
                     "-v",

@@ -8,6 +8,25 @@ import sys
 from collections.abc import MutableMapping
 
 
+def configure_portable_data_directory(
+    *,
+    executable: str | Path | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    frozen: bool | None = None,
+) -> Path | None:
+    """Store application data beside a frozen portable executable."""
+    environment = os.environ if environ is None else environ
+    is_frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    if not is_frozen:
+        return None
+    data_directory = (
+        Path(executable if executable is not None else sys.executable).resolve().parent
+        / "RuntimeData"
+    )
+    environment.setdefault("APIT_DATA_DIR", str(data_directory))
+    return Path(environment["APIT_DATA_DIR"]).expanduser()
+
+
 def configure_tcl_tk_environment(
     *,
     base_prefix: str | Path | None = None,
@@ -20,8 +39,6 @@ def configure_tcl_tk_environment(
     a matching Tcl/Tk pair beneath the active Python base prefix.
     """
     environment = os.environ if environ is None else environ
-    root = Path(sys.base_prefix if base_prefix is None else base_prefix)
-
     configured_tcl = environment.get("TCL_LIBRARY")
     configured_tk = environment.get("TK_LIBRARY")
     if (
@@ -31,27 +48,43 @@ def configure_tcl_tk_environment(
         and (Path(configured_tk) / "tk.tcl").is_file()
     ):
         return
+    if base_prefix is not None:
+        search_roots = [Path(base_prefix)]
+    elif getattr(sys, "frozen", False):
+        search_roots = []
+        extraction_root = getattr(sys, "_MEIPASS", None)
+        if extraction_root:
+            search_roots.append(Path(extraction_root))
+        search_roots.append(Path(sys.executable).resolve().parent)
+        search_roots.append(Path(sys.base_prefix))
+    else:
+        search_roots = [Path(sys.base_prefix)]
+    search_roots = list(dict.fromkeys(search_roots))
 
-    tcl_root = root / "tcl"
-    tcl_candidates = sorted(
-        path.parent for path in tcl_root.glob("tcl*/init.tcl") if path.is_file()
-    )
-    tk_candidates = {
-        path.parent.name.removeprefix("tk"): path.parent
-        for path in tcl_root.glob("tk*/tk.tcl")
-        if path.is_file()
-    }
-    for tcl_path in tcl_candidates:
-        version = tcl_path.name.removeprefix("tcl")
-        tk_path = tk_candidates.get(version)
-        if tk_path is not None:
-            environment["TCL_LIBRARY"] = str(tcl_path)
-            environment["TK_LIBRARY"] = str(tk_path)
-            return
-
+    for root in search_roots:
+        tcl_roots = (root / "tcl", root / "_tcl_data")
+        tk_roots = (root / "tcl", root / "_tk_data")
+        for tcl_root in tcl_roots:
+            tcl_candidates = sorted(
+                path.parent for path in tcl_root.glob("tcl*/init.tcl") if path.is_file()
+            )
+            for tk_root in tk_roots:
+                tk_candidates = {
+                    path.parent.name.removeprefix("tk"): path.parent
+                    for path in tk_root.glob("tk*/tk.tcl")
+                    if path.is_file()
+                }
+                for tcl_path in tcl_candidates:
+                    version = tcl_path.name.removeprefix("tcl")
+                    tk_path = tk_candidates.get(version)
+                    if tk_path is not None:
+                        environment["TCL_LIBRARY"] = str(tcl_path)
+                        environment["TK_LIBRARY"] = str(tk_path)
+                        return
     raise RuntimeError(
         "Nova Tagger could not locate the Tcl/Tk files required by its Windows "
         "interface. Repair or reinstall Python 3.12+ with the Tcl/Tk and IDLE "
         "optional feature enabled, then launch Nova Tagger again. "
-        f"Python base directory checked: {root}"
+        "Python base directories checked: "
+        + ", ".join(str(root) for root in search_roots)
     )
