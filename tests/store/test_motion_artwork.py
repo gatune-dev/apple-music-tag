@@ -97,7 +97,7 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
 
-    def validate(_ffprobe, path, _codec, **kwargs):
+    def validate(path, **kwargs):
         if path.stat().st_size > motion_artwork._MAX_WEBP_BYTES:
             raise RuntimeError("oversized")
 
