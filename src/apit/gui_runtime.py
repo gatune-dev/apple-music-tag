@@ -20,6 +20,15 @@ def configure_tcl_tk_environment(
     a matching Tcl/Tk pair beneath the active Python base prefix.
     """
     environment = os.environ if environ is None else environ
+    configured_tcl = environment.get("TCL_LIBRARY")
+    configured_tk = environment.get("TK_LIBRARY")
+    if (
+        configured_tcl
+        and configured_tk
+        and (Path(configured_tcl) / "init.tcl").is_file()
+        and (Path(configured_tk) / "tk.tcl").is_file()
+    ):
+        return
     if base_prefix is not None:
         search_roots = [Path(base_prefix)]
     elif getattr(sys, "frozen", False):
