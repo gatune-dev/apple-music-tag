@@ -18,6 +18,27 @@ def test_discovers_matching_tcl_and_tk_directories(tmp_path):
     }
 
 
+def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
+    extraction_root = tmp_path / "_MEI12345"
+    tcl = extraction_root / "tcl" / "tcl8.6"
+    tk = extraction_root / "tcl" / "tk8.6"
+    tcl.mkdir(parents=True)
+    tk.mkdir(parents=True)
+    (tcl / "init.tcl").write_text("# Tcl")
+    (tk / "tk.tcl").write_text("# Tk")
+    monkeypatch.setattr(__import__("sys"), "frozen", True, raising=False)
+    monkeypatch.setattr(
+        __import__("sys"), "_MEIPASS", str(extraction_root), raising=False
+    )
+    environment = {}
+
+    configure_tcl_tk_environment(environ=environment)
+
+    assert environment == {
+        "TCL_LIBRARY": str(tcl),
+        "TK_LIBRARY": str(tk),
+    }
+
 def test_keeps_valid_explicit_tcl_tk_paths(tmp_path):
     tcl = tmp_path / "custom-tcl"
     tk = tmp_path / "custom-tk"
