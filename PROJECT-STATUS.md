@@ -21,7 +21,7 @@ The percentage reflects the complete requested product, not just code written. T
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
 | Lidarr integration engine | 75% | Event adapter, event parsing, file-settling gate, shared processing path and headless invocation are implemented. Actual Lidarr-triggered album processing under the configured service identity remains unvalidated. |
-| GUI-based Lidarr setup and management | 65% | Initial discovery, authenticated API connection test and managed script-path handoff are implemented. Guided setup, persistent secure configuration and complete registration/validation remain. |
+| GUI-based Lidarr setup and management | 70% | Initial discovery, authenticated API connection test and managed script-path handoff are implemented. Home navigation and primary connection controls are now placed above the diagnostic log so they remain visible at normal window sizes. Guided setup, persistent secure configuration and complete registration/validation remain. |
 | Portable Windows packaging | 90% | One-folder portable build passed a real 20-track album test. The single-EXE bootstrap, extraction safeguards, Windows build workflow and CI smoke test have passed. Final consolidated build and clean-folder acceptance are deferred until Lidarr is stable. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
 
@@ -67,7 +67,7 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
-- Pull and check the latest source launcher and both GUI Copy log actions.
+- Verify the newly prominent Lidarr Home and Test connection controls, then run the authenticated API test and capture its result.
 - Complete the Lidarr setup experience, including a safe manual connection fallback and persistent connection settings.
 - Determine whether custom-script registration/settings can be configured reliably through the Lidarr API; otherwise provide a clear guided handoff in the GUI.
 - Verify the actual Lidarr process/service identity and its permissions to read imported albums, execute the integration entry point and access Nova Tag runtime/data folders.
@@ -113,13 +113,13 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 
 ## Next objectives
 
-1. Pull `feature/lidarr-integration` into the existing local project and launch `Start_Nova_Tag.bat`.
+1. Pull the latest `feature/lidarr-integration` update and launch `Start_Nova_Tag.bat`.
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
-3. Continue the Lidarr setup and permission checks without requiring manual source/config edits.
-4. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
-5. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
-6. Fix any concrete integration issues and repeat only the necessary focused test.
-7. Perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
+3. Use the now-visible Lidarr Test connection button; verify the authenticated API response and record the detected version/instance.
+4. Continue setup and service-permission checks without manual source/config edits.
+5. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
+6. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
+7. Fix any concrete integration issues, then perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
 
 ## Testing and CI status
 
