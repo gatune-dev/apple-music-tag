@@ -215,7 +215,7 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     if duration_value in (None, "N/A") and isinstance(format_data, Mapping):
         duration_value = format_data.get("duration")
     if not isinstance(duration_value, (str, int, float)):
-        raise RuntimeError("Could not determine animated-cover duration.")
+        raise TypeError("Could not determine animated-cover duration.")
     try:
         duration = float(str(duration_value))
     except ValueError as error:
@@ -321,7 +321,7 @@ def _convert_to_webp(
     source_probe = _probe_video(ffprobe, source)
     source_width, source_height = source_probe.get("width"), source_probe.get("height")
     if not isinstance(source_width, int) or not isinstance(source_height, int):
-        raise RuntimeError("The original motion video has invalid dimensions.")
+        raise TypeError("The original motion video has invalid dimensions.")
     source_frames = len(source_probe["frames"])
     source_duration = source_probe["duration_seconds"]
     attempts = _conversion_attempts(source_width, source_height)
