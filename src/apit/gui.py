@@ -613,6 +613,7 @@ def main() -> None:
                     browse_button.configure(state="normal")
                     if error is not None:
                         status_value.set("Processing failed.")
+                        append_log(f"Run failed: {error}")
                         messagebox.showerror("Nova Tag error", str(error))
                     elif result is CommandResult.SUCCESS:
                         status_value.set(
@@ -620,10 +621,17 @@ def main() -> None:
                             if was_preview
                             else "Completed."
                         )
+                        append_log(
+                            "Preview completed successfully; no files were changed."
+                            if was_preview
+                            else "Album processing completed successfully."
+                        )
                     elif result is CommandResult.NEEDS_REVIEW:
                         status_value.set("Manual review is required.")
+                        append_log("Album processing finished: manual review is required.")
                     else:
                         status_value.set("Processing failed; see the log.")
+                        append_log(f"Album processing finished with result: {result}")
         except queue.Empty:
             pass
         root.after(100, poll)
