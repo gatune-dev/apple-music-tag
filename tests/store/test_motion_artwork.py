@@ -150,9 +150,7 @@ def test_webp_conversion_failure_preserves_previous_output(monkeypatch, tmp_path
     assert list(tmp_path.glob(".webp-attempt-*")) == []
 
 
-def _valid_webp_loop_fixture(
-    loop_count=0, frame_durations=(500, 500), *, alpha=False
-):
+def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=False):
     flags = 0x02 | (0x10 if alpha else 0)
     vp8x = (
         bytes((flags, 0, 0, 0))
@@ -247,9 +245,7 @@ def test_animation_validation_checks_frame_timing_and_transparency(tmp_path):
     )
     assert result["has_alpha"] is True
     with pytest.raises(RuntimeError, match="frame timing changed"):
-        motion_artwork._validate_animation(
-            path, expected_frame_durations=[0.5, 0.7]
-        )
+        motion_artwork._validate_animation(path, expected_frame_durations=[0.5, 0.7])
 
 def test_webp_conversion_failure_keeps_original_master_without_gif_fallback(
     monkeypatch, tmp_path
