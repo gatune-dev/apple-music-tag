@@ -80,7 +80,7 @@ def test_prepare_lidarr_custom_script_copies_to_space_free_path_and_grants_read_
     source_dir.mkdir()
     source = source_dir / "Lidarr Custom Script.bat"
     source.write_text("@echo off\r\nexit /b 0\r\n", encoding="ascii")
-    target = tmp_path / "NovaTag" / "LidarrCustomScript.bat"
+    target = tmp_path / "NovaTagLidarr" / "LidarrCustomScript.bat"
     captured = {}
 
     def runner(args, **kwargs):
