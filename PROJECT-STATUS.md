@@ -121,7 +121,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 2. Verify the manual and Lidarr windows both open, and both Copy log buttons copy their complete visible logs.
 3. The user has verified the authenticated API response: Lidarr 3.1.6.5079, instance Lidarr.
 4. Pull the latest setup update. Test connection, use Install and test integration, then verify the new Remove integration action is available. The removal action requires confirmation and deletes only Nova Tag's managed entry.
-5. Confirm the service-context test and 15-second album-wide file stability gate before inviting a disposable album test.
+5. Confirm the service-context test and MusicBrainz-tag verification plus 3-second album-wide quiet period before inviting a disposable album test.
 6. Once ready, explicitly invite the user to run one disposable test album through Lidarr.
 7. Review the copied logs and confirm end-to-end event handling, file settling, processing and safe outcomes.
 8. Fix any concrete integration issues, then perform one consolidated portable build, clean-folder Windows acceptance, checksum verification and controlled beta release.
