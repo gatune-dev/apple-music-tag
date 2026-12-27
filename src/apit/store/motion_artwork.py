@@ -287,6 +287,7 @@ def _validate_animation(
     *,
     expected_frames: int | None = None,
     expected_duration: float | None = None,
+    expected_dimensions: tuple[int, int] | None = None,
     expected_timestamps: list[float] | None = None,
     expected_alpha: bool | None = None,
     max_bytes: int = _MAX_WEBP_BYTES,
@@ -316,6 +317,11 @@ def _validate_animation(
     ):
         raise RuntimeError(
             f"Animated cover dimensions are invalid: {width!r}x{height!r}."
+        )
+    if expected_dimensions is not None and (width, height) != expected_dimensions:
+        raise RuntimeError(
+            f"Animated cover dimensions changed: expected {expected_dimensions[0]}x"
+            f"{expected_dimensions[1]}, got {width}x{height}."
         )
     frames = len(probe["frames"])
     if expected_frames is not None and frames != expected_frames:
@@ -436,6 +442,7 @@ def _convert_to_webp(
                     "webp",
                     expected_frames=source_frames,
                     expected_duration=source_duration,
+                    expected_dimensions=(width, height),
                     expected_timestamps=source_timestamps,
                     expected_alpha=source_has_alpha,
                 )
