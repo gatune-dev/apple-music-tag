@@ -6,7 +6,7 @@ from apit import lidarr_scheduler
 
 
 def test_lidarr_launcher_uses_stable_programdata_path(monkeypatch):
-    monkeypatch.setenv("PROGRAMDATA", r"C:\\ProgramData")
+    monkeypatch.setenv("PROGRAMDATA", r"C:/ProgramData")
 
     target = lidarr_scheduler.default_lidarr_script_path()
 
@@ -15,7 +15,7 @@ def test_lidarr_launcher_uses_stable_programdata_path(monkeypatch):
 
 
 def test_lidarr_launcher_rejects_programdata_path_with_spaces(monkeypatch):
-    monkeypatch.setenv("PROGRAMDATA", r"C:\\Program Data")
+    monkeypatch.setenv("PROGRAMDATA", r"C:/Program Data")
 
     with pytest.raises(RuntimeError, match="contains spaces"):
         lidarr_scheduler.default_lidarr_script_path()
