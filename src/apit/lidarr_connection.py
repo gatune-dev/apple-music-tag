@@ -325,3 +325,58 @@ def test_lidarr_custom_script(
     except RuntimeError as error:
         return False, str(error)
     return True, "Lidarr's Custom Script test completed successfully."
+
+
+
+@dataclass(frozen=True)
+class LidarrScriptRemovalResult:
+    """Safe outcome of removing Nova Tag's managed Lidarr registration."""
+
+    success: bool
+    message: str
+    removed: bool = False
+
+
+def remove_lidarr_custom_script(
+    connection: LidarrConnection,
+    *,
+    opener: Callable = urlopen,
+) -> LidarrScriptRemovalResult:
+    """Delete only the explicitly named Nova Tag Custom Script entry."""
+    notifications = _api_request(
+        connection, "GET", "/api/v1/notification", opener=opener
+    )
+    if not isinstance(notifications, list):
+        return LidarrScriptRemovalResult(
+            False, "Lidarr returned an unrecognised notification list."
+        )
+    managed = [
+        item for item in notifications
+        if isinstance(item, dict)
+        and item.get("name") == LIDARR_MANAGED_NOTIFICATION_NAME
+        and _is_custom_script_resource(item)
+    ]
+    if not managed:
+        return LidarrScriptRemovalResult(
+            True, "No Nova Tag managed Lidarr connection was found; nothing needed removal."
+        )
+    if len(managed) > 1:
+        return LidarrScriptRemovalResult(
+            False,
+            "More than one Nova Tag managed entry was found. Nothing was deleted; please review Lidarr's connections.",
+        )
+    notification_id = managed[0].get("id")
+    if not isinstance(notification_id, int):
+        return LidarrScriptRemovalResult(
+            False, "The Nova Tag managed entry has no valid Lidarr ID; nothing was deleted."
+        )
+    _api_request(
+        connection,
+        "DELETE",
+        f"/api/v1/notification/{notification_id}",
+        opener=opener,
+    )
+    return LidarrScriptRemovalResult(
+        True, "Nova Tag's managed Lidarr connection was removed. Other Lidarr connections were left untouched.",
+        True,
+    )
