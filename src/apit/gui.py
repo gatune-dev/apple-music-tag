@@ -487,9 +487,9 @@ def main(*, wake_on_start: bool = False) -> None:
         else Path(__file__).resolve().parents[2] / "Lidarr Custom Script.bat"
     )
     lidarr_script_path = (
-        Path(sys.executable).resolve().parent.parent / "NovaTag" / "LidarrCustomScript.bat"
+        Path(sys.executable).resolve().parent.parent / "NovaTagLidarr" / "LidarrCustomScript.bat"
         if getattr(sys, "frozen", False)
-        else Path(__file__).resolve().parents[2].parent / "NovaTag" / "LidarrCustomScript.bat"
+        else Path(__file__).resolve().parents[2].parent / "NovaTagLidarr" / "LidarrCustomScript.bat"
     )
     lidarr_primary_actions = ttk.Frame(lidarr_frame)
     lidarr_primary_actions.pack(fill="x", pady=(2, 8))
