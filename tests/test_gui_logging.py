@@ -22,3 +22,22 @@ def test_format_log_entry_timestamps_every_traceback_line():
 
 def test_format_log_entry_handles_empty_message():
     assert format_log_entry("", timestamp="test-time") == "[test-time] "
+
+\n\ndef test_read_appended_log_returns_only_new_output(tmp_path):
+    from apit.gui_logging import read_appended_log
+
+    path = tmp_path / "Lidarr-Custom-Script.log"
+    path.write_text("previous run\\n", encoding="utf-8")
+    offset = path.stat().st_size
+    with path.open("a", encoding="utf-8") as log_file:
+        log_file.write("new run\\nPython traceback\\n")
+
+    assert read_appended_log(path, offset) == "new run\\nPython traceback\\n"
+
+
+def test_read_appended_log_decodes_invalid_bytes_without_failing(tmp_path):
+    from apit.gui_logging import read_appended_log
+
+    path = tmp_path / "Lidarr-Custom-Script.log"
+    path.write_bytes(b"diagnostic: \\xff")
+    assert read_appended_log(path) == "diagnostic: \\ufffd"

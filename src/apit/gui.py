@@ -8,7 +8,7 @@ import queue
 import sys
 import threading
 import traceback
-from apit.gui_logging import format_log_entry
+from apit.gui_logging import format_log_entry, read_appended_log
 from pathlib import Path
 
 
@@ -636,6 +636,16 @@ def main() -> None:
         append_lidarr_log("Starting managed Custom Script registration.")
         append_lidarr_log(f"Managed script: {lidarr_script_path}")
 
+        script_log_path = lidarr_script_path.with_name("Lidarr-Custom-Script.log")
+        try:
+            script_log_offset = script_log_path.stat().st_size if script_log_path.is_file() else 0
+        except OSError as error:
+            script_log_offset = None
+            append_lidarr_log(
+                f"Could not determine the current batch-log position; "
+                f"new script output may not be imported: {error}"
+            )
+
         def worker() -> None:
             try:
                 setup = ensure_lidarr_custom_script(connection, lidarr_script_path)
@@ -649,6 +659,21 @@ def main() -> None:
                 events.put(("lidarr_setup_tested", setup.notification_id, success, message))
             except Exception:
                 events.put(("lidarr_setup_error", traceback.format_exc()))
+            finally:
+                if script_log_offset is not None:
+                    try:
+                        script_output = read_appended_log(
+                            script_log_path, script_log_offset
+                        )
+                    except OSError as error:
+                        events.put(("lidarr_script_output_error", str(error)))
+                    else:
+                        if script_output.strip():
+                            events.put(("lidarr_script_output", script_output))
+                        else:
+                            events.put(
+                                ("lidarr_script_output_empty", str(script_log_path))
+                            )
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -731,6 +756,26 @@ def main() -> None:
                     lidarr_status.set("Integration setup failed. See the diagnostic log.")
                     append_lidarr_log("Integration setup encountered an unexpected exception.")
                     append_lidarr_log(event[1])
+                elif event[0] == "lidarr_script_output":
+                    lidarr_log.configure(state="normal")
+                    lidarr_log.insert(
+                        "end",
+                        "\\n--- Output captured from Lidarr-Custom-Script.log ---\\n",
+                    )
+                    lidarr_log.insert("end", event[1])
+                    if not event[1].endswith("\\n"):
+                        lidarr_log.insert("end", "\\n")
+                    lidarr_log.see("end")
+                    lidarr_log.configure(state="disabled")
+                    append_lidarr_log("Custom Script stdout/stderr and exit diagnostics are now included above.")
+                elif event[0] == "lidarr_script_output_empty":
+                    append_lidarr_log(
+                        f"No new batch-script output was found in {event[1]}."
+                    )
+                elif event[0] == "lidarr_script_output_error":
+                    append_lidarr_log(
+                        f"Could not import the batch-script log into the GUI: {event[1]}"
+                    )
                 elif event[0] == "lidarr_removal_result":
                     result = event[1]
                     lidarr_status.set(result.message)
