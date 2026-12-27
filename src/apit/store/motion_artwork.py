@@ -226,6 +226,28 @@ def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
     return stream
 
 
+def _validate_webp_infinite_loop(path: Path) -> None:
+    """Require an infinite animation loop in the WebP ANIM chunk."""
+    data = path.read_bytes()
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        raise RuntimeError("Animated WebP has an invalid RIFF/WEBP container.")
+    offset = 12
+    while offset + 8 <= len(data):
+        chunk_type = data[offset : offset + 4]
+        chunk_size = int.from_bytes(data[offset + 4 : offset + 8], "little")
+        chunk_start = offset + 8
+        chunk_end = chunk_start + chunk_size
+        if chunk_end > len(data):
+            raise RuntimeError("Animated WebP contains a truncated RIFF chunk.")
+        if chunk_type == b"ANIM":
+            if chunk_size < 6:
+                raise RuntimeError("Animated WebP has an invalid ANIM chunk.")
+            loop_count = int.from_bytes(data[chunk_start + 4 : chunk_start + 6], "little")
+            if loop_count != 0:
+                raise RuntimeError("Animated WebP must loop indefinitely.")
+            return
+        offset = chunk_end + (chunk_size % 2)
+    raise RuntimeError("Animated WebP is missing its animation loop metadata.")
 def _validate_animation(
     ffprobe: str,
     path: Path,
@@ -272,6 +294,7 @@ def _validate_animation(
             "Animation duration changed during conversion "
             f"({expected_duration:.3f}s to {probe['duration_seconds']:.3f}s)."
         )
+    _validate_webp_infinite_loop(path)
     return probe
 
 
