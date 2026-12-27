@@ -141,8 +141,12 @@ def choose_edition_dialog(root, tk, ttk, candidates, format_candidate):
 
 def main() -> None:
     """Open the GUI and run the same album-finalization engine as Lidarr."""
-    from apit.gui_runtime import configure_tcl_tk_environment
+    from apit.gui_runtime import (
+        configure_portable_data_directory,
+        configure_tcl_tk_environment,
+    )
 
+    configure_portable_data_directory()
     configure_tcl_tk_environment()
 
     import tkinter as tk
