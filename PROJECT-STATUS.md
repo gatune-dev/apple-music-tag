@@ -20,7 +20,7 @@ The percentage reflects the complete requested product, not just code written. T
 | Static cover retrieval and embedding | 100% | **Complete.** Artwork retrieval, fallback handling and embedding have succeeded in real album processing. |
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
-| Lidarr integration engine | 82% | Event adapter, event parsing and headless invocation are implemented. The settle gate now snapshots every regular file in the album folder (including nested folders), polls every second, and requires 15 uninterrupted seconds without additions, removals or modifications before processing. Actual Lidarr-triggered processing remains unvalidated. |
+| Lidarr integration engine | 82% | Event adapter, event parsing and headless invocation are implemented. The pre-processing gate now inspects every imported audio file for MusicBrainz Album/Release ID and Track ID tags. Only after every track has both identifiers does it monitor the complete album folder for 3 uninterrupted seconds without changes before processing. Actual Lidarr-triggered processing remains unvalidated. |
 | GUI-based Lidarr setup and management | 84% | Discovery and authenticated API connection are verified on Lidarr 3.1.6.5079. GUI supports API-managed registration, Lidarr's script test and user-confirmed removal of only Nova Tag's managed Custom Script entry. Windows service-context validation remains pending. |
 | Portable Windows packaging | 90% | One-folder portable build passed a real 20-track album test. The single-EXE bootstrap, extraction safeguards, Windows build workflow and CI smoke test have passed. Final consolidated build and clean-folder acceptance are deferred until Lidarr is stable. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
@@ -64,14 +64,14 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - GUI-managed, duplicate-safe Custom Script registration through Lidarr's notification API; enables Release Import and Upgrade only on Nova Tag's clearly named managed entry.
 - GUI action that asks Lidarr to execute the Custom Script Test event, validating the batch launcher and runtime-folder write access under Lidarr's service identity.
 - User-confirmed Remove integration action. It finds and deletes only the exact `Nova Tag (managed)` Custom Script entry; other Lidarr notifications and music files are untouched.
-- Album-wide file stability gate: snapshots every regular file recursively, detects changed/added/removed files, polls every second, and resets the timer on any change. Default processing gate is 15 uninterrupted seconds.
+- MusicBrainz readiness gate: checks every imported audio file for MusicBrainz Album/Release ID and Track ID tags. Once all tracks are tagged, snapshots every regular album file recursively and requires 3 uninterrupted seconds without additions, removals or modifications; any change restarts the quiet period. Missing tags or a timeout safely prevent processing.
 - Separate Lidarr diagnostic log with timestamps and Copy log action.
 - Manual album window diagnostic log with timestamps and Copy log action.
 - Shared timestamp formatter; multiline tracebacks are timestamped line by line. Clipboard failures are reported visibly. API keys are excluded from Lidarr logs.
 
 ### Still to validate or complete
 - Validate API-managed registration, safe removal and Lidarr's service-context script test on the user's actual installation.
-- Confirm the 15-second album-wide stability gate on a disposable copy, including changes to a track and a non-audio album file.
+- Confirm MusicBrainz ID detection on every track and the 3-second post-tag quiet period on a disposable copy, including changes to a track and a non-audio album file.
 - Confirm whether the service identity can read the staging folders and share the required Nova Tag processing state safely.
 - Validate API-managed Custom Script registration against the user's Lidarr instance, including schema compatibility, idempotent update behavior and the service-context script test.
 - Verify the actual Lidarr process/service identity and its permissions to read imported albums, execute the integration entry point and access Nova Tag runtime/data folders.
@@ -142,7 +142,7 @@ Nova Tag remains a straightforward Windows desktop application with two user-fac
 
 The application should discover Windows service details and paths automatically wherever possible, guiding the user only when a specific permission or folder action genuinely requires intervention. Both modes use the same processing engine and persistent approval/completion state.
 
-The GUI must never move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically. A Lidarr import event is not proof that metadata writes have finished; Nova Tag must wait for file stability before processing.
+The GUI must never move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically. A Lidarr import event is not proof that metadata writes have finished; Nova Tag must verify MusicBrainz album/release and track identifiers on every imported audio file, then wait 3 seconds without further album-file changes before processing.
 
 ## Licence and documentation
 
