@@ -41,6 +41,25 @@ def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
         "TK_LIBRARY": str(tk),
     }
 
+def test_discovers_pyinstaller_separate_tcl_tk_data_roots(monkeypatch, tmp_path):
+    extraction_root = tmp_path / "_MEI12345"
+    tcl = extraction_root / "_tcl_data" / "tcl8.6"
+    tk = extraction_root / "_tk_data" / "tk8.6"
+    tcl.mkdir(parents=True)
+    tk.mkdir(parents=True)
+    (tcl / "init.tcl").write_text("# Tcl")
+    (tk / "tk.tcl").write_text("# Tk")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(extraction_root), raising=False)
+    environment = {}
+
+    configure_tcl_tk_environment(environ=environment)
+
+    assert environment == {
+        "TCL_LIBRARY": str(tcl),
+        "TK_LIBRARY": str(tk),
+    }
+
 def test_keeps_valid_explicit_tcl_tk_paths(tmp_path):
     tcl = tmp_path / "custom-tcl"
     tk = tmp_path / "custom-tk"
