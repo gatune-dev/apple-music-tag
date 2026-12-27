@@ -79,7 +79,7 @@ def test_prepare_lidarr_custom_script_copies_to_space_free_path_and_grants_read_
     source_dir = tmp_path / "Nova Tag"
     source_dir.mkdir()
     source = source_dir / "Lidarr Custom Script.bat"
-    source.write_text("@echo off\\r\\nexit /b 0\\r\\n", encoding="ascii")
+    source.write_text("@echo off\r\nexit /b 0\r\n", encoding="ascii")
     target = tmp_path / "NovaTag" / "LidarrCustomScript.bat"
     captured = {}
 
@@ -103,7 +103,7 @@ def test_prepare_lidarr_custom_script_copies_to_space_free_path_and_grants_read_
 
 def test_prepare_lidarr_custom_script_rejects_spaces_in_service_path(tmp_path):
     source = tmp_path / "launcher.bat"
-    source.write_text("@echo off\\r\\nexit /b 0\\r\\n", encoding="ascii")
+    source.write_text("@echo off\r\nexit /b 0\r\n", encoding="ascii")
     target = tmp_path / "Folder With Spaces" / "NovaTag" / "launcher.bat"
 
     with pytest.raises(RuntimeError, match="does not quote script paths"):
