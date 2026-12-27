@@ -569,55 +569,6 @@ def main(*, wake_on_start: bool = False) -> None:
         lidarr_log_actions, text="Copy log", command=copy_lidarr_log
     ).pack(side="left")
 
-    script_heading = ttk.Frame(lidarr_frame)
-    script_heading.pack(fill="x", pady=(0, 4))
-    ttk.Label(script_heading, text="Integration script").pack(side="left")
-
-    def copy_lidarr_script_path() -> None:
-        if lidarr_script_path is None or not lidarr_source_script_path.is_file():
-            lidarr_status.set("The managed script is not present in this build yet.")
-            append_lidarr_log("Cannot copy the integration script path: managed script is not present in this build.")
-            return
-        try:
-            root.clipboard_clear()
-            root.clipboard_append(str(lidarr_script_path))
-            root.update_idletasks()
-        except Exception as error:
-            lidarr_status.set("Could not copy the integration script path.")
-            append_lidarr_log(f"Clipboard copy failed: {error}")
-            return
-        lidarr_status.set("Integration script path copied. Add it in Lidarr under Settings > Connect > Custom Script.")
-        append_lidarr_log(f"Integration script path copied: {lidarr_script_path}")
-
-    copy_script_button = ttk.Button(
-        script_heading,
-        text="Copy integration script path",
-        command=copy_lidarr_script_path,
-        state=(
-            "normal"
-            if lidarr_script_path is not None and lidarr_source_script_path.is_file()
-            else "disabled"
-        ),
-    )
-    copy_script_button.pack(side="right")
-    lidarr_script_text = tk.StringVar(
-        value=(
-            str(lidarr_script_path)
-            if lidarr_script_path is not None and lidarr_source_script_path.is_file()
-            else "Integration script not found beside the application."
-        )
-    )
-    ttk.Label(
-        lidarr_frame,
-        textvariable=lidarr_script_text,
-        wraplength=650,
-    ).pack(anchor="w", pady=(0, 8))
-    ttk.Label(
-        lidarr_frame,
-        text="Install and test registers Nova Tag for Lidarr Release Import and Upgrade events, then asks Lidarr to trigger the wake task. The Test event itself contains no album; any genuine pending imports are handled by normal API monitoring.",
-        wraplength=650,
-    ).pack(anchor="w", pady=(22, 0))
-
     active_lidarr = {"connection": None, "connected": False, "notification_id": None}
     lidarr_monitor_runtime = {
         "monitor": None,
