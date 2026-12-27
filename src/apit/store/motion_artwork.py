@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -436,15 +437,15 @@ def _webp_dimensions(
     short_edge = min(source_width, source_height)
     long_edge = max(source_width, source_height)
     minimum_short_edge = min(_MIN_WEBP_SHORT_EDGE, short_edge)
-    minimum_long_edge = round(minimum_short_edge * long_edge / short_edge)
+    minimum_long_edge = math.ceil(minimum_short_edge * long_edge / short_edge)
     target_long_edge = max(minimum_long_edge, min(long_edge, max_long_edge))
     scale = target_long_edge / long_edge
-    width = max(1, int(source_width * scale))
-    height = max(1, int(source_height * scale))
-    # WebP's encoder works most reliably with even dimensions.
-    width -= width % 2
-    height -= height % 2
-    return max(1, width), max(1, height)
+    # Match FFmpeg's scale-filter nearest-integer rounding. Flooring and then
+    # forcing even dimensions can make the expected canvas differ from FFmpeg's
+    # actual output, causing otherwise valid portrait/landscape encodes to fail.
+    width = max(1, round(source_width * scale))
+    height = max(1, round(source_height * scale))
+    return width, height
 
 
 def _conversion_attempts(
