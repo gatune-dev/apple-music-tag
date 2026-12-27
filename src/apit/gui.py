@@ -159,7 +159,7 @@ def main() -> None:
     from apit.file_types import file_types
     from apit.store.album_search import CandidateScore
     from apit.store.processing_state import ProcessingStateStore
-    from apit.lidarr_connection import discover_lidarr, test_lidarr_connection
+    from apit.lidarr_connection import discover_lidarr, check_lidarr_connection
 
     root = tk.Tk()
     root.title("Nova Tag | Enhanced Apple Music Tagging")
@@ -467,7 +467,7 @@ def main() -> None:
         lidarr_status.set("Testing connection…")
 
         def worker() -> None:
-            result = test_lidarr_connection(connection)
+            result = check_lidarr_connection(connection)
             events.put(("lidarr_tested", result))
 
         threading.Thread(target=worker, daemon=True).start()
