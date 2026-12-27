@@ -726,16 +726,25 @@ def main(*, wake_on_start: bool = False) -> None:
                     )
                     monitor = lidarr_monitor_runtime.get("monitor")
                     if monitor is not None:
-                        monitor.acknowledge_import(imported_album)
+                        if result is CommandResult.FAIL:
+                            monitor.retry_import(imported_album)
+                            events.put((
+                                "lidarr_import_log",
+                                f"Lidarr album {imported_album.album_id} returned a failure result; it will be retried after the next history poll.",
+                            ))
+                        else:
+                            monitor.acknowledge_import(imported_album)
                 except Exception:
                     error_text = traceback.format_exc()
-                    if "TimeoutError" in error_text:
-                        monitor = lidarr_monitor_runtime.get("monitor")
-                        if monitor is not None:
-                            try:
-                                monitor.retry_import(imported_album)
-                            except Exception as retry_error:
-                                events.put(("lidarr_import_log", f"Could not schedule a readiness retry: {retry_error}"))
+                    monitor = lidarr_monitor_runtime.get("monitor")
+                    if monitor is not None:
+                        try:
+                            monitor.retry_import(imported_album)
+                        except Exception as retry_error:
+                            events.put((
+                                "lidarr_import_log",
+                                f"Could not release the failed import for retry: {retry_error}",
+                            ))
                     events.put((
                         "lidarr_import_finished",
                         imported_album,

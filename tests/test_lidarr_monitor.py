@@ -138,30 +138,39 @@ def test_monitor_does_not_mark_album_event_when_trackfiles_are_not_ready(tmp_pat
     assert result.imports == ()
     assert 200 not in processed
 
-def test_monitor_retry_releases_event_ids_and_rewinds_cursor(tmp_path):
+def test_monitor_retry_releases_inflight_event_for_next_poll(tmp_path):
     connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
     now = datetime(2026, 12, 27, 12, tzinfo=timezone.utc)
+
+    def opener(request, timeout):
+        if "/history/since?" in request.full_url:
+            return Response([
+                {"id": 301, "eventType": "trackFileImported", "albumId": 42, "date": "2026-12-27T11:55:00Z"}
+            ])
+        if "/album/42" in request.full_url:
+            return Response({"statistics": {"trackCount": 1, "trackFileCount": 1}})
+        if "trackfile?albumId=42" in request.full_url:
+            return Response([{"path": "E:/Music/Album/01.m4a"}])
+        raise AssertionError(request.full_url)
+
     state = LidarrMonitorState(tmp_path / "monitor.json")
-    state.save(now, {301, 302})
     monitor = LidarrHistoryMonitor(
         connection,
         state=state,
+        opener=opener,
         clock=lambda: now,
     )
-    from apit.lidarr_monitor import LidarrAlbumImport
 
-    imported = LidarrAlbumImport(
-        42,
-        (Path("E:/Music/Album/01.m4a"),),
-        (301,),
-        "2026-12-27T11:55:00Z",
-    )
+    first = monitor.poll()
+    assert len(first.imports) == 1
+    assert monitor.poll().imports == ()
 
-    monitor.retry_import(imported)
-    cursor, processed = state.load()
+    monitor.retry_import(first.imports[0])
+    retried = monitor.poll()
 
-    assert processed == {302}
-    assert cursor == datetime(2026, 12, 27, 11, 55, tzinfo=timezone.utc)
+    assert len(retried.imports) == 1
+    assert retried.imports[0].event_ids == (301,)
+
 
 def test_monitor_only_persists_an_import_after_acknowledgement(tmp_path):
     connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
