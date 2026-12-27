@@ -1,3 +1,5 @@
+import sys
+
 from apit.gui_runtime import configure_tcl_tk_environment
 
 
@@ -26,7 +28,7 @@ def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
     tk.mkdir(parents=True)
     (tcl / "init.tcl").write_text("# Tcl")
     (tk / "tk.tcl").write_text("# Tk")
-    monkeypatch.setattr(__import__("sys"), "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(
         __import__("sys"), "_MEIPASS", str(extraction_root), raising=False
     )
