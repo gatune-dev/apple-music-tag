@@ -184,7 +184,7 @@ def _run_ffmpeg(command: list[str]) -> None:
     )
 
 
-_MAX_WEBP_BYTES = 20 * 1024 * 1024
+_MAX_WEBP_BYTES = 20_000_000
 _MIN_WEBP_SHORT_EDGE = 640
 _WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6))
 _WEBP_RESOLUTION_RETRIES = (
@@ -391,7 +391,7 @@ def _validate_animation(
     if size > max_bytes:
         raise RuntimeError(
             f"Animated WebP is {size / 1024 / 1024:.2f} MiB; "
-            f"the maximum is {max_bytes / 1024 / 1024:.0f} MiB."
+            f"the maximum is {max_bytes / 1_000_000:.0f} MB."
         )
     info = _webp_animation_info(path)
     frame_durations = info["frame_durations"]
