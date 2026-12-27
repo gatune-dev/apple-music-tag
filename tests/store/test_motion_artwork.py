@@ -136,7 +136,9 @@ def test_webp_conversion_retries_after_encoder_timeout(monkeypatch, tmp_path):
         Path(command[-1]).write_bytes(b"valid candidate")
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
 
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
 
