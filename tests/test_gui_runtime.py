@@ -1,6 +1,5 @@
 import sys
 
-
 from apit.gui_runtime import (
     configure_portable_data_directory,
     configure_tcl_tk_environment,
@@ -43,9 +42,7 @@ def test_discovers_matching_tcl_and_tk_directories(tmp_path):
     (tk / "tk.tcl").write_text("# Tk")
     environment = {}
 
-
     configure_tcl_tk_environment(base_prefix=tmp_path, environ=environment)
-
 
     assert environment == {
         "TCL_LIBRARY": str(tcl),
@@ -65,9 +62,7 @@ def test_discovers_tcl_tk_inside_frozen_application(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "_MEIPASS", str(extraction_root), raising=False)
     environment = {}
 
-
     configure_tcl_tk_environment(environ=environment)
-
 
     assert environment == {
         "TCL_LIBRARY": str(tcl),
@@ -87,9 +82,7 @@ def test_discovers_pyinstaller_separate_tcl_tk_data_roots(monkeypatch, tmp_path)
     monkeypatch.setattr(sys, "_MEIPASS", str(extraction_root), raising=False)
     environment = {}
 
-
     configure_tcl_tk_environment(environ=environment)
-
 
     assert environment == {
         "TCL_LIBRARY": str(tcl),
@@ -106,9 +99,7 @@ def test_keeps_valid_explicit_tcl_tk_paths(tmp_path):
     (tk / "tk.tcl").write_text("# Tk")
     environment = {"TCL_LIBRARY": str(tcl), "TK_LIBRARY": str(tk)}
 
-
     configure_tcl_tk_environment(base_prefix=tmp_path / "unused", environ=environment)
-
 
     assert environment["TCL_LIBRARY"] == str(tcl)
     assert environment["TK_LIBRARY"] == str(tk)
