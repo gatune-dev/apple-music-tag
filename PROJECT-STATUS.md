@@ -3,21 +3,24 @@
 **Project:** Nova Tag  
 **Status:** Near completion — tagging and artwork workflows are complete; Lidarr integration is the final major development milestone  
 **Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **90%**  
-**Estimated remaining engineering effort:** **5–9 hours**, plus user-led Windows/Lidarr acceptance
+**Estimated overall implementation progress:** **92%**  
+**Estimated remaining engineering effort:** **4–7 hours**, plus user-led Windows/Lidarr acceptance
 
-## Latest Lidarr validation — 2026-12-27
+## Latest Lidarr processing review — 2026-12-27
 
-- User-confirmed source-mode acceptance: Lidarr's Test action successfully wakes an already-running Nova Tag instance.
-- User-confirmed closed-app acceptance: with Nova Tag closed, pressing Test in Lidarr immediately launches Nova Tag through the logged-in user's scheduled task. This validates the LocalService-to-interactive-session handoff.
-- The focused Windows Lidarr test suite passed: **43 passed**.
-- The Lidarr integration page no longer displays the script path, the script-path copy button, or the explanatory paragraph beneath the setup controls.
-- Portable requirement: the final portable EXE must be self-contained for this integration. The PyInstaller spec now bundles `Lidarr Custom Script.bat`; frozen-mode Task Scheduler registration already targets `sys.executable` with `--lidarr-wake`, so the task launches the portable EXE rather than the source-mode Python/BAT workflow. Final portable build, clean-folder/relocation and closed-app wake acceptance remain outstanding.
-- Do not begin album processing until the user confirms the chosen disposable test album and says they are ready.
+- User-confirmed source-mode wake acceptance: Lidarr's Test action wakes an already-running Nova Tag instance and launches Nova Tag when it is closed. The LocalService-to-interactive-session Task Scheduler handoff is validated on the user's Windows installation.
+- The previous focused Windows suite passed **43 tests** before the current visible-queue/FIFO changes. A new FIFO regression test has been added; the updated focused suite still requires execution.
+- First real import attempt exposed a product defect: Nova Tag was processing on its worker thread while the main window remained on the Home view. Automatic processing log/progress events were written only to the Lidarr integration log, not to the normal processing window. This left the user unable to see edition selection, progress, completion or errors.
+- Source inspection found that FLAC conversion is present in the shared review engine and is invoked only after edition matching/selection and metadata validation. The conversion stage was not proven to have started during the user's failed attempt; the hidden processing/edition-selection experience is a plausible reason the original FLAC files remained untouched. The new processing view will surface the exact conversion stage or error. Do not claim FLAC conversion is fixed until a real run confirms ALAC M4A outputs and the final tag verification.
+- Implemented: Lidarr jobs now raise and focus the standard album-processing view, show the imported folder, live processing log and progress, and display explicit success/manual-review/failure states. The automatic job's logs are mirrored into the processing pane and the integration diagnostics.
+- Implemented: all imports share one worker and one FIFO queue, ordered by the first successful track-import timestamp. Manual and automatic album jobs are serialized so they cannot process concurrently. One Nova Tag process handles all queued albums.
+- Added first-import timestamp tracking, deterministic FIFO ordering, and a regression test for out-of-order history results. Updated GUI event routing to expose automatic processing.
+- Portable requirement remains mandatory: the final portable EXE must bundle the launcher and register its own executable as the scheduled-task action. Final portable build, clean-folder/relocation and closed-app wake acceptance remain outstanding.
+- Do not repeat an album test until the user has pulled the visible-processing changes and explicitly confirms the next disposable album is ready. Preserve the current staging files until the user chooses whether to remove them.
 
 ## Overall progress
 
-`[██████████████████░░]` 90%
+`[██████████████████░░]` 92%
 
 The percentage reflects the complete requested product, not just code written. Tagging, static artwork and animated WebP conversion are treated as completed because the user has confirmed they work successfully. Remaining work is concentrated on Lidarr integration, final portable acceptance and release preparation.
 
@@ -29,7 +32,7 @@ The percentage reflects the complete requested product, not just code written. T
 | Static cover retrieval and embedding | 100% | **Complete.** Artwork retrieval, fallback handling and embedding have succeeded in real album processing. |
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
-| Lidarr integration engine | 90% | Direct API history polling, imported album/track-file resolution, persistent event deduplication, a single import queue and the existing MusicBrainz/3-second quiet-period gate are implemented. The engine is wired into the GUI; Windows/Lidarr acceptance remains pending. |
+| Lidarr integration engine | 95% source implementation | Direct API history polling, import recovery/deduplication, MusicBrainz readiness, visible processing, one serialized worker and timestamp-based FIFO queue are implemented. The latest queue/UI changes require focused regression tests and a new Windows album acceptance run. |
 | GUI-based Lidarr setup and management | 100% source-mode wake path | User confirmed both running-app wake and closed-app launch from Lidarr Test. LocalService-to-interactive-session handoff works. Portable EXE acceptance remains outstanding. |
 | Portable Windows packaging | 90% | Existing one-folder portable and single-EXE bootstrap checks passed. The Lidarr Custom Script is now bundled in the PyInstaller build; frozen task registration targets the portable EXE with `--lidarr-wake`. Final build, clean-folder and relocation acceptance remain. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
@@ -72,7 +75,8 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Authenticated API status test, with asynchronous GUI behavior and useful connection diagnostics.
 - GUI-managed, duplicate-safe Custom Script registration through Lidarr's notification API; enables Release Import and Upgrade only on Nova Tag's clearly named managed entry. Lidarr executes the Custom Script during initial POST validation even when the submitted entry is disabled. New registrations use a short-lived harmless success batch file for that unavoidable validation, then replace its path with the real wake script via PUT. The temporary file is removed immediately after POST. The launcher is staged in a dedicated sibling `NovaTagLidarr` folder without spaces because Lidarr 3.1.6.5079 invokes `.bat` files through unquoted `cmd.exe /c {path}`. Only `NT AUTHORITY\\LocalService` read/execute permission is granted on that dedicated launcher folder. Setup failures retrieve Lidarr's Debug/Error logs, including relevant `cmd.exe` output.
 - Direct API monitoring is the default while Nova Tag is open. It polls Lidarr's `/api/v1/history/since` endpoint every 30 seconds, filters successful import events, groups track-import events by album, checks Lidarr's `statistics.trackFileCount` against `statistics.trackCount` to avoid starting with a partial import, cross-checks the returned path count against Lidarr's track-file count, and resolves the album's current audio paths through `/api/v1/trackfile?albumId=...`. A persistent high-water mark and event-ID set prevent duplicate handling; successful and manual-review outcomes are acknowledged; explicit failure results and unexpected processing exceptions release the event for retry on a later poll. Interrupted imports can also be recovered after restart.
-- Both polling and the wake trigger feed one GUI processing queue. Each album uses the existing MusicBrainz ID verification and full-folder 3-second quiet period before the shared review engine is allowed to write metadata. Readiness timeouts, explicit processing failures and unexpected exceptions release the event for another poll rather than leaving it stuck in memory.
+- Both polling and the wake trigger feed one GUI processing queue. A single worker handles one album at a time; imports are ordered by the first successful track-import timestamp. Manual and automatic processing are serialized. Each album uses the existing MusicBrainz ID verification and full-folder 3-second quiet period before the shared review engine is allowed to write metadata. Readiness timeouts, explicit processing failures and unexpected exceptions release the event for another poll rather than leaving it stuck in memory.
+- Automatic Lidarr processing brings the standard album-processing view to the foreground, fills in the imported folder, shows a live progress indicator and streams the same processing messages into the processing log. Terminal states are explicit: completed, manual edition review required, or failed with diagnostics. Automatic progress and logs are also mirrored into the Lidarr integration log.
 - The managed Custom Script is now a wake-only launcher. It calls `schtasks.exe /run /tn "\\NovaTagProcessLidarrImport"`; it does not read or modify music files and does not run the album processor as `LocalService`.
 - GUI setup creates a Task Scheduler task that runs visibly in the logged-in Windows user's session. Its task security descriptor grants `NT AUTHORITY\\LOCAL SERVICE` read/execute permission on this one task only. The launched process uses a named mutex/event so an existing GUI receives the wake request instead of opening a duplicate. If the user is logged out, direct API polling catches up when Nova Tag is next opened.
 - The GUI monitors Lidarr's Debug and Error log API for Custom Script stdout/stderr and appends newly detected records to the visible integration log. No separate integration backup log is created. Legacy timestamped backups, if present, remain subject to the existing startup-only 30-day cleanup policy.
@@ -87,12 +91,15 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Pull the updated source and run the focused Lidarr monitor, scheduler, connection and integration tests; launch Nova Tag and confirm automatic Lidarr discovery/API monitoring starts in the GUI.
 - Install and test the managed integration. Confirm the space-free launcher is created with LocalService read/execute-only access, Lidarr's `LocalService` identity can trigger only the Nova Tag scheduled task, the task wakes the existing GUI without opening a duplicate, and the GUI displays the Custom Script's Debug/Error output.
 - Verify Task Scheduler's current-user interactive-session behavior on the actual Windows installation, including the expected catch-up behavior after Nova Tag is closed and reopened.
-- Confirm the history API event shape and track-file lookup on Lidarr 3.1.6.5079; verify event grouping, persistent deduplication, retry after a readiness timeout and recovery after an interrupted run.
+- Run the updated focused monitor/scheduler/connection/integration test suite, including the new first-import timestamp and FIFO ordering regression test; then run the repository's full Python tests, lint/type/style checks and packaging/code-integrity validations.
+- Confirm the history API event shape and track-file lookup on Lidarr 3.1.6.5079; verify event grouping, persistent deduplication, FIFO ordering across multiple imports, retry after a readiness timeout and recovery after an interrupted run.
+- Verify that the automatic processing view is raised and focused, that selection dialogs are visible, and that logs/progress/terminal states are understandable without opening the integration diagnostics page.
+- On a disposable album, confirm the FLAC conversion stage actually runs, every FLAC produces a validated ALAC M4A, metadata writes are verified on every output, and any conversion/tagging error is shown instead of being mistaken for completion.
 - Confirm MusicBrainz ID detection on every track and the 3-second post-tag quiet period on a disposable copy, including changes to a track and a non-audio album file.
 - Only after these checks pass, run one real test album through Lidarr using a disposable/staged copy. Verify event handling, processing, GUI diagnostics, repeat-event behavior and safe failure/review outcomes.
 - Do not move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically.
 
-**The user should not run a real Lidarr test album until the corrected registration preflight passes, the scheduled-task service trigger and API monitoring are explicitly validated.**
+**The initial real album attempt exposed missing UI visibility and did not verify FLAC conversion. Do not repeat the album test until the updated source is pulled, focused/full tests pass, and the user explicitly confirms the next disposable album is ready.**
 
 ## Development workflow — source first
 
@@ -118,7 +125,7 @@ The portable build remains a final deliverable. Once Lidarr works reliably from 
 | Remaining objective | Estimated engineering effort |
 |---|---:|
 | Pull latest source and run focused monitor/scheduler/GUI checks | 0.5–1 hour |
-| Validate direct history polling, event recovery and GUI queue behavior | 1–2 hours |
+| Validate direct history polling, recovery, FIFO queue ordering and visible GUI processing | 1–2 hours |
 | Validate managed registration/removal and LocalService scheduled-task trigger | 0.5–1.5 hours |
 | Verify interactive task launch, single-instance wake and user-session file access | 0.5–1.5 hours |
 | Real Lidarr staging test: event payload, file settling, processing, repeat events, logging and safe outcomes | 2–3 hours |
@@ -131,7 +138,7 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 
 ## Next objectives
 
-1. Pull the latest `feature/lidarr-integration` update and run the focused monitor/scheduler/integration tests. Confirm the new retry regression test passes.
+1. Run focused and full automated checks for the visible processing/FIFO changes; resolve any failures before asking the user to retry.date and run the focused monitor/scheduler/integration tests. Confirm the new retry regression test passes.
 2. Launch `Start_Nova_Tag.bat`; confirm automatic authenticated Lidarr connection and the 30-second history/log polling status in the GUI.
 3. Use **Install and test integration**. Confirm the scheduled task registers, the Lidarr service can trigger it, the existing GUI receives the wake signal, and Debug/Error output appears in the GUI.
 4. Verify event history and track-file lookup on the actual Lidarr instance, including duplicate suppression and restart recovery.
