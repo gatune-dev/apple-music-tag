@@ -81,7 +81,7 @@ The existing tag `v0.1.0-beta.1` points to the initial packaging-workflow commit
 
 ## Licence and documentation
 
-The public repository now includes the **PolyForm Noncommercial License 1.0.0** in `LICENSE`. The README explains that use, modification and redistribution are permitted for noncommercial purposes and that commercial use is prohibited. This is a source-code licence with a noncommercial restriction, not an OSI-approved open-source licence.
+The public repository is licensed under the **MIT License**. Commercial and noncommercial use, modification, redistribution, sublicensing and sale are permitted, subject to preserving the copyright and permission notice.
 
 ## Product direction
 
