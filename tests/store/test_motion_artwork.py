@@ -167,7 +167,7 @@ def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=
     frames = b"".join(
         (
             b"ANMF"
-            + (25).to_bytes(4, "little")
+            + (26).to_bytes(4, "little")
             + b"\x00" * 12
             + duration_ms.to_bytes(3, "little")
             + b"\x00"
