@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from apit.command_result import CommandResult
 from apit import lidarr_integration
 
@@ -134,6 +136,11 @@ def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, 
         lidarr_integration,
         "_album_file_snapshot",
         lambda folder: next(snapshots),
+    )
+    monkeypatch.setattr(
+        lidarr_integration,
+        "_musicbrainz_tag_status",
+        lambda paths: (True, []),
     )
 
     def fake_sleep(seconds):
