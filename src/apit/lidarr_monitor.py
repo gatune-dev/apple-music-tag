@@ -37,7 +37,6 @@ class LidarrAlbumImport:
     first_event_date: str = ""
 
 
-@dataclass(frozen=True)
 def order_imports_fifo(imports: tuple[LidarrAlbumImport, ...] | list[LidarrAlbumImport]) -> tuple[LidarrAlbumImport, ...]:
     """Order album jobs by their first observed successful track-import timestamp."""
     def key(item: LidarrAlbumImport):
@@ -47,6 +46,7 @@ def order_imports_fifo(imports: tuple[LidarrAlbumImport, ...] | list[LidarrAlbum
     return tuple(sorted(imports, key=key))
 
 
+@dataclass(frozen=True)
 class LidarrPollResult:
     """A poll result plus event IDs that the caller should acknowledge after queueing."""
 
