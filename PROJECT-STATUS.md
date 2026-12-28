@@ -6,6 +6,14 @@
 **Estimated overall implementation progress:** **94%**  
 **Estimated remaining engineering effort:** **3–6 hours**, plus user-led Windows/Lidarr acceptance
 
+## Latest validation milestone — Apple Music cache and full regression suite
+
+- User ran the focused Apple Music/store suite on Windows/Python 3.13: **91 passed, 2 skipped**.
+- User then ran the complete suite: **439 passed, 10 skipped, 1 failed**. The sole failure was a brittle GUI source assertion that expected the Resume button to be configured directly inside the cancellation event handler.
+- Source review confirms the actual UI lifecycle is indirect and intentional: the cancellation handler refreshes the pending queue view; the worker then emits its idle event; the idle handler clears the worker-active flag and refreshes the view again; the shared refresh function enables both Resume controls when pending items exist and processing is idle. No production GUI defect was established.
+- The regression test has been corrected to assert that complete event-to-control lifecycle rather than requiring a redundant direct button update. No production behaviour was changed for this test-only failure.
+- No GitHub Actions run was triggered. The corrected test and full suite still require one local Windows verification pass.
+
 ## Latest validation milestone — 2026-12-28
 
 - User pulled commit `7b50f9b` and ran the complete Windows/Python 3.13 test suite: **432 passed, 10 skipped, 0 failed** in 2.26 seconds. This includes the focused Lidarr tests and the rest of the repository regression suite. The one Windows newline-normalisation test issue was fixed in the test fixture using explicit byte writes; production log-reading behaviour was unchanged.
