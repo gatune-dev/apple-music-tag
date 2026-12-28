@@ -18,6 +18,43 @@ from apit.gui_logging import (
 from pathlib import Path
 
 
+_CONVERSION_QUALITY_VALUES = ("aac_400", "alac")
+
+
+def _load_conversion_quality() -> str:
+    """Load the saved conversion preference, defaulting to AAC 400 kbps."""
+    import json
+
+    from apit.store.dependencies import app_data_directory
+
+    settings_path = app_data_directory() / "conversion-quality.json"
+    try:
+        payload = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return "aac_400"
+    value = payload.get("conversion_quality") if isinstance(payload, dict) else None
+    return value if value in _CONVERSION_QUALITY_VALUES else "aac_400"
+
+
+def _save_conversion_quality(value: str) -> None:
+    """Atomically persist the selected conversion preference."""
+    import json
+
+    from apit.store.dependencies import app_data_directory
+
+    if value not in _CONVERSION_QUALITY_VALUES:
+        raise ValueError("Unsupported conversion quality.")
+    directory = app_data_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / "conversion-quality.json"
+    temporary = directory / "conversion-quality.json.tmp"
+    temporary.write_text(
+        json.dumps({"conversion_quality": value}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(target)
+
+
 class _QueueLogHandler(logging.Handler):
     def __init__(self, events: queue.Queue[tuple]) -> None:
         super().__init__()
@@ -302,6 +339,7 @@ def main(*, wake_on_start: bool = False) -> None:
         arrowcolor="#e8eaed",
     )
     folder_value = tk.StringVar()
+    conversion_quality_value = tk.StringVar(value=_load_conversion_quality())
     status_value = tk.StringVar(value="Choose a folder containing one album.")
     events: queue.Queue[tuple] = queue.Queue()
     single_instance.start_listener(
@@ -361,6 +399,18 @@ def main(*, wake_on_start: bool = False) -> None:
 
     browse_button = ttk.Button(folder_row, text="Browse…", command=browse)
     browse_button.pack(side="left", padx=(8, 0))
+    quality_row = ttk.Frame(frame)
+    quality_row.pack(fill="x", pady=(0, 8))
+    ttk.Label(quality_row, text="Conversion Quality").pack(side="left")
+    quality_selector = ttk.Combobox(
+        quality_row,
+        textvariable=conversion_quality_value,
+        values=("AAC M4A 400 kbps", "ALAC M4A"),
+        state="readonly",
+        width=22,
+    )
+    quality_selector.pack(side="left", padx=(10, 0))
+    quality_selector.current(0 if conversion_quality_value.get() == "aac_400" else 1)
     log_frame = ttk.Frame(frame)
     log_frame.pack(fill="both", expand=True)
     log = tk.Text(
@@ -398,6 +448,22 @@ def main(*, wake_on_start: bool = False) -> None:
         except Exception as error:
             status_value.set("Could not copy the log. See the log for details.")
             append_log(f"Clipboard copy failed: {error}")
+
+    def save_conversion_quality(_event=None) -> None:
+        selected = "aac_400" if quality_selector.current() == 0 else "alac"
+        conversion_quality_value.set(selected)
+        try:
+            _save_conversion_quality(selected)
+        except OSError as error:
+            append_log(f"Could not save conversion quality preference: {error}")
+            status_value.set("Could not save conversion quality preference.")
+        else:
+            append_log(
+                "Conversion Quality saved: "
+                + ("AAC M4A 400 kbps." if selected == "aac_400" else "ALAC M4A.")
+            )
+
+    quality_selector.bind("<<ComboboxSelected>>", save_conversion_quality)
 
     controls = ttk.Frame(frame)
     controls.pack(fill="x", pady=(10, 0))
@@ -475,6 +541,7 @@ def main(*, wake_on_start: bool = False) -> None:
             "Preparing read-only preview…" if preview_only else "Processing album…"
         )
         label = "Preview" if preview_only else "Processing"
+        selected_conversion_quality = conversion_quality_value.get()
         append_log(f"\n--- {label} album: {folder} ---")
 
         def worker() -> None:
@@ -489,6 +556,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     select_candidate_fn=select_edition,
                     progress_fn=lambda message: events.put(("progress", message)),
                     cancel_event=manual_cancel_event,
+                    conversion_quality=selected_conversion_quality,
                 )
                 events.put(("finished", result, None, preview_only))
             except InterruptedError as error:
@@ -901,6 +969,7 @@ def main(*, wake_on_start: bool = False) -> None:
         ):
             return
         lidarr_import_worker["active"] = True
+        selected_conversion_quality = conversion_quality_value.get()
 
         def worker() -> None:
             while True:
@@ -950,6 +1019,7 @@ def main(*, wake_on_start: bool = False) -> None:
                             else None
                         ),
                         confirm_missing_musicbrainz_fn=confirm_missing_musicbrainz,
+                        conversion_quality=selected_conversion_quality,
                     )
                     if monitor is not None:
                         # A processing failure is terminal for this import event.
