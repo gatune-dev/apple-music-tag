@@ -208,6 +208,49 @@ def test_monitor_only_persists_an_import_after_acknowledgement(tmp_path):
     assert monitor.poll().imports == ()
 
 
+def test_ready_import_state_survives_cancel_retry_and_restart(tmp_path):
+    connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
+    now = datetime(2026, 12, 27, 12, tzinfo=timezone.utc)
+
+    def opener(request, timeout):
+        if "/history/since?" in request.full_url:
+            return Response([
+                {
+                    "id": 501,
+                    "eventType": "trackFileImported",
+                    "albumId": 75,
+                    "date": "2026-12-27T11:59:00Z",
+                }
+            ])
+        if "/album/75" in request.full_url:
+            return Response({"statistics": {"trackCount": 1, "trackFileCount": 1}})
+        if "trackfile?albumId=75" in request.full_url:
+            return Response([{"path": "E:/Music/Artist/Album/01.m4a"}])
+        raise AssertionError(request.full_url)
+
+    state = LidarrMonitorState(tmp_path / "monitor.json")
+    monitor = LidarrHistoryMonitor(
+        connection, state=state, opener=opener, clock=lambda: now
+    )
+    imported = monitor.poll().imports[0]
+    monitor.mark_import_ready(imported)
+    assert monitor.is_import_ready(imported)
+
+    # A user cancellation releases the event for explicit later resumption,
+    # but must not erase the already-completed three-second readiness check.
+    monitor.retry_import(imported)
+    restarted = LidarrHistoryMonitor(
+        connection, state=LidarrMonitorState(tmp_path / "monitor.json"),
+        opener=opener, clock=lambda: now,
+    )
+    recovered = restarted.poll().imports[0]
+    assert restarted.is_import_ready(recovered)
+
+    restarted.acknowledge_import(recovered)
+    assert not restarted.is_import_ready(recovered)
+    assert restarted.poll().imports == ()
+
+
 def test_album_track_paths_wait_for_lidarr_trackfile_count_to_match():
     connection = LidarrConnection("http://127.0.0.1:8686", "secret", Path("config.xml"))
 
