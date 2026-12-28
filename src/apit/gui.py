@@ -399,7 +399,9 @@ def main(*, wake_on_start: bool = False) -> None:
             status_value.set("Could not copy the log. See the log for details.")
             append_log(f"Clipboard copy failed: {error}")
 
-    controls = ttk.Frame(frame)    controls.pack(fill="x", pady=(10, 0))    preview_button = ttk.Button(controls, text="Preview only")
+    controls = ttk.Frame(frame)
+    controls.pack(fill="x", pady=(10, 0))
+    preview_button = ttk.Button(controls, text="Preview only")
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
