@@ -93,9 +93,9 @@ def _wait_for_album_quiet_period(
 ) -> None:
     """Wait until every album file has remained unchanged for the quiet period."""
     if start_delay < 0 or quiet_seconds <= 0 or poll_interval <= 0 or timeout <= 0:
-        raise ValueError("Lidarr tag-wait timing values must be positive (delay may be zero).")
+        raise ValueError("Lidarr quiet-period timing values must be positive (delay may be zero).")
     deadline = monotonic() + timeout
-    output_fn("Waiting for Lidarr to apply MusicBrainz metadata to every imported audio file...")
+    output_fn("Waiting for the imported album files to settle before processing...")
     sleep(min(start_delay, max(0.0, deadline - monotonic())))
     folder = album_folder or paths[0].parent
     previous_snapshot = None
