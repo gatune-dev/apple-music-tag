@@ -70,3 +70,16 @@ def test_cancelled_album_stays_pending_until_explicit_fifo_resume():
     assert "order_imports_fifo(" in source
     assert "tuple(lidarr_pending_imports.values())" in source
     assert "resume_lidarr_button.configure(command=resume_lidarr_queue)" in source
+
+
+
+def test_missing_musicbrainz_tags_require_explicit_gui_confirmation():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+
+    assert "def confirm_missing_musicbrainz_dialog(" in source
+    assert 'dialog.title("MusicBrainz tags not found")' in source
+    assert 'text="Continue"' in source
+    assert 'text="Cancel"' in source
+    assert 'confirm_missing_musicbrainz_fn=confirm_missing_musicbrainz' in source
+    assert 'events.put(("confirm_missing_musicbrainz", message, ready, result))' in source
+    assert 'elif event[0] == "confirm_missing_musicbrainz":' in source
