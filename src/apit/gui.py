@@ -1240,9 +1240,13 @@ def main(*, wake_on_start: bool = False) -> None:
                     preview_button.configure(state="normal")
                     process_button.configure(state="normal")
                     browse_button.configure(state="normal")
-                    status_value.set("Album processing cancelled. Original files were retained.")
+                    status_value.set(
+                        "Album processing cancelled. Original files were retained; "
+                        "use Resume queued Lidarr albums when you are ready."
+                    )
+                    resume_lidarr_button.configure(state="normal")
                     append_log(f"Cancelled Lidarr album {imported_album.album_id}: {reason}")
-                    append_log("The cancelled import is held for an explicit resume decision on a later launch.")
+                    append_log("The cancelled import remains queued until you explicitly resume it.")
                 elif event[0] == "cancelled":
                     reason, was_preview = event[1:]
                     progress_bar.stop()
