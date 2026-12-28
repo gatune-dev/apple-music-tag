@@ -1,5 +1,12 @@
 # Project Status
 
+## Latest artist-tag writer/readback safeguard
+
+- Reviewed the final metadata write and independent readback paths. MP3 writes multi-value standard `ARTIST` frames and the `ARTISTS` TXXX field; M4A writes multi-value `©ART` values and a single freeform `ARTISTS` atom containing each contributor as a separate data value.
+- Both MP3 and M4A readback verifiers already reopen the saved file and compare every value in both fields. Added an explicit pre-write/readback model invariant: the expected `ARTIST` values and `ARTISTS` values must be identical and in the same order. A mismatch now fails verification rather than allowing inconsistent tags to be reported as successful.
+- FLAC inputs are converted to ALAC M4A before tagging; the M4A writer and independent atom readback verifier therefore cover the resulting file. FLAC is not tagged in place.
+- Added regression coverage for matching ordered lists, missing contributors, and order mismatches. Local Windows validation is pending. No CI workflow was triggered.
+
 ## Latest Windows validation — 2026-12-28
 
 - User pulled commit `5ea9f7a` and ran the complete suite on Windows 11 / Python 3.13: **449 passed, 10 skipped, 0 failed** in 2.57 seconds.
