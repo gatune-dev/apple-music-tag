@@ -908,6 +908,9 @@ def main(*, wake_on_start: bool = False) -> None:
                     lidarr_pending_imports, lidarr_auto_approved_folders
                 )
                 if not approved:
+                    lidarr_auto_approved_folders.intersection_update(
+                        lidarr_pending_imports
+                    )
                     events.put(("lidarr_import_worker_idle",))
                     return
                 imported_album = approved[0]
@@ -1349,10 +1352,13 @@ def main(*, wake_on_start: bool = False) -> None:
                     lidarr_new_imports_waiting.clear()
                     lidarr_queue_consent["prompt_pending"] = False
                     if new_keys:
+                        album_count = len(new_keys)
+                        album_word = "album" if album_count == 1 else "albums"
                         answer = messagebox.askyesno(
                             "New Lidarr album imported",
-                            "A new album has arrived from Lidarr.\n\n"
-                            "Process it now? Choose No to add it to the queue.",
+                            f"{album_count} new Lidarr {album_word} arrived.\n\n"
+                            f"Process { 'it' if album_count == 1 else 'them' } now? "
+                            "Choose No to add them to the queue.",
                             parent=root,
                         )
                         if answer:
