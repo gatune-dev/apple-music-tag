@@ -1403,7 +1403,7 @@ def test_real_m4a_write_is_verified_from_raw_atoms_and_independent_ffprobe(
     from apit.mime_type import MimeType
 
     audio_path = tmp_path / "01 - original.m4a"
-    subprocess.run(  # noqa: S603 - Executable resolved with shutil.which; arguments are fixed.
+    subprocess.run(  # noqa: S603 - Executable resolved with Nova Tag dependency discovery; arguments are fixed.
         [
             ffmpeg,
             "-v",
