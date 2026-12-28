@@ -796,7 +796,8 @@ def create_animated_cover(
                 save_cached_bytes("motion-artwork", cache_identity, legacy_bytes)
                 cached_video = legacy_bytes
                 logging.info(
-                    "Migrated the existing cached Apple Music motion master for album %s.",
+                    "Migrated the existing cached Apple Music motion master "
+                    "for album %s.",
                     album_id,
                 )
         except Exception as error:
@@ -821,7 +822,10 @@ def create_animated_cover(
             )
             cached_video = None
     if cached_video is not None and source_path.is_file():
-        logging.info("Restored cached Apple Music animated artwork master for album %s.", album_id)
+        logging.info(
+            "Restored cached Apple Music animated artwork master for album %s.",
+            album_id,
+        )
     else:
         if progress_fn is not None:
             progress_fn("Getting animated cover details from Apple Music…")
@@ -835,9 +839,13 @@ def create_animated_cover(
             ffmpeg_path, ffprobe_path, best_hls_url, folder, album_id, storefront
         )
         try:
-            save_cached_bytes("motion-artwork", cache_identity, source_path.read_bytes())
+            save_cached_bytes(
+                "motion-artwork", cache_identity, source_path.read_bytes()
+            )
         except (OSError, ValueError) as error:
-            logging.warning("Could not save Apple Music motion-artwork cache: %s", error)
+            logging.warning(
+                "Could not save Apple Music motion-artwork cache: %s", error
+            )
 
     with tempfile.TemporaryDirectory(prefix="nova-motion-") as temp_dir:
         if progress_fn is not None:
