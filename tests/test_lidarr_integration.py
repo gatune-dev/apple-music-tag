@@ -391,4 +391,64 @@ def test_process_imported_album_never_repeats_a_completed_quiet_gate(
     assert result is CommandResult.SUCCESS
     assert any("will not be repeated" in line for line in output)
 
+def test_track_tag_snapshot_accepts_multiple_musicbrainz_fields(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import mutagen
+
+    track = tmp_path / "01 - One.flac"
+    track.touch()
+    tags = {
+        "musicbrainz_trackid": ["track-id"],
+        "musicbrainz_albumid": ["album-id"],
+        "musicbrainz_artistid": ["artist-id"],
+        "musicbrainz_releasegroupid": ["release-group-id"],
+    }
+    monkeypatch.setattr(
+        mutagen, "File", lambda path, easy=False: SimpleNamespace(tags=tags)
+    )
+
+    snapshot = lidarr_integration._track_tag_snapshot(track)
+
+    assert len(snapshot) == 4
+    assert {key for key, _value in snapshot} == set(tags)
+
+
+def test_album_snapshot_detects_embedded_tag_changes_without_mtime_change(
+    monkeypatch, tmp_path
+):
+    track = tmp_path / "01 - One.flac"
+    track.write_bytes(b"same file bytes")
+    signatures = iter([
+        (("title", ("text", ("Old title",))),),
+        (("title", ("text", ("New title",))),),
+    ])
+    monkeypatch.setattr(
+        lidarr_integration, "_track_tag_snapshot", lambda path: next(signatures)
+    )
+
+    before = lidarr_integration._album_file_snapshot(tmp_path)
+    after = lidarr_integration._album_file_snapshot(tmp_path)
+
+    assert before[0][:4] == after[0][:4]
+    assert before != after
+
+
+def test_track_tag_snapshot_does_not_require_musicbrainz_fields(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import mutagen
+
+    track = tmp_path / "01 - One.flac"
+    track.touch()
+    monkeypatch.setattr(
+        mutagen,
+        "File",
+        lambda path, easy=False: SimpleNamespace(
+            tags={"title": ["Track title"], "artist": ["Artist"]}
+        ),
+    )
+
+    snapshot = lidarr_integration._track_tag_snapshot(track)
+
+    assert {key for key, _value in snapshot} == {"title", "artist"}
+
 
