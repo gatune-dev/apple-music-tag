@@ -894,11 +894,17 @@ def _rollback_staged_publish(
     return True
 
 
+def _raise_if_cancelled(cancel_event) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Album processing was cancelled. No further changes will be made.")
+
+
 def _stage_tag_and_publish(
     actions: list[TagAction],
     planned_renames: list[tuple[Path, Path]],
     album_folder: Path,
     output_fn: Callable[[str], None],
+    cancel_event=None,
 ) -> tuple[Path, list[tuple[Path, Path]], list[Path], list[TagAction]]:
     """Tag and verify working copies, then publish them with originals recoverable."""
     transaction_dir = Path(
@@ -914,7 +920,8 @@ def _stage_tag_and_publish(
         for index, (action, (original, target)) in enumerate(
             zip(actions, planned_renames, strict=True), start=1
         ):
-            staged_folder = staged_root / f"{index:03d}"
+            _raise_if_cancelled(cancel_event)
+            staged_folder = staged_root / f"{index:03d"}
             staged_folder.mkdir(parents=True)
             staged_file = staged_folder / original.name
             shutil.copy2(original, staged_file)
@@ -970,15 +977,18 @@ def _stage_tag_and_publish(
             staged_action.file = staged_target
             staged_actions.append(staged_action)
 
+        _raise_if_cancelled(cancel_event)
         backup_root.mkdir()
         for index, (original, _) in enumerate(planned_renames, start=1):
             backup = backup_root / f"{index:03d}-{original.name}"
             original.replace(backup)
             backups.append((backup, original))
 
+        _raise_if_cancelled(cancel_event)
         for (_, target), staged_action in zip(
             planned_renames, staged_actions, strict=True
         ):
+            _raise_if_cancelled(cancel_event)
             staged_action.file.replace(target)
             published.append(target)
             output_fn(f"Published validated file: {target.name}")
@@ -1015,6 +1025,7 @@ def review_album(
     | None = None,
     preview_only: bool = False,
     progress_fn: Callable[[str], None] | None = None,
+    cancel_event=None,
 ) -> tuple[CandidateScore | None, CommandResult]:
     """Select an edition and either preview the plan or finalize the album.
 
@@ -1022,6 +1033,7 @@ def review_album(
     approval state, converts/deletes files, writes tags, renames tracks, or saves
     artwork to disk.
     """
+    _raise_if_cancelled(cancel_event)
     if state_store is not None and not force:
         inspected_album = inspect_local_album(folder)
         if state_store.is_completed(inspected_album, country):
@@ -1030,6 +1042,7 @@ def review_album(
             )
             return None, CommandResult.SUCCESS
     local_album, ranked = discover_album_editions(folder, country=country, limit=limit)
+    _raise_if_cancelled(cancel_event)
     output_fn(
         f"Local album: {local_album.artist or 'Unknown artist'} — {local_album.album}"
     )
@@ -1159,6 +1172,7 @@ def review_album(
         )
         return None, CommandResult.FAIL
 
+    _raise_if_cancelled(cancel_event)
     output_fn("Retrieving metadata for the selected edition...")
     try:
         songs = to_songs(selected.candidate.url)
@@ -1200,6 +1214,7 @@ def review_album(
             return None, CommandResult.FAIL
         matched_songs.append(song)
 
+    _raise_if_cancelled(cancel_event)
     output_fn("Retrieving square artwork from the Apple/iTunes catalogue...")
     try:
         artwork = to_artwork(songs, 100000)
@@ -1212,6 +1227,7 @@ def review_album(
             "existing embedded artwork will be retained."
         )
 
+    _raise_if_cancelled(cancel_event)
     # Preserve existing M4A artist values before online enrichment can replace them.
     # MusicBrainz identities take precedence when available; on service failure,
     # existing values remain intact and incomplete featured credits block writes.
@@ -1298,6 +1314,7 @@ def review_album(
         )
         return selected, CommandResult.SUCCESS
 
+    _raise_if_cancelled(cancel_event)
     if state_store is not None:
         state_store.save_approval(
             local_album, selected.candidate.collection_id, country
@@ -1312,7 +1329,7 @@ def review_album(
             f"Converting {len(flac_files)} FLAC track(s) to ALAC before metadata tagging."
         )
         try:
-            conversions = converter(flac_files)
+            conversions = converter(flac_files, cancel_event=cancel_event)
         except Exception as error:
             output_fn(f"Conversion failed: {error}")
             output_fn(
