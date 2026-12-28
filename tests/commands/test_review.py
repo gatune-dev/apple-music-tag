@@ -832,7 +832,9 @@ def test_artist_tag_verification_requires_identical_ordered_contributor_lists():
     review._validate_artist_contributor_values(song)
 
     song.artist_values = ["Lead Artist"]
-    with pytest.raises(ValueError, match="Every contributing artist must be written individually"):
+    with pytest.raises(
+        ValueError, match="Every contributing artist must be written individually"
+    ):
         review._validate_artist_contributor_values(song)
 
     song.artist_values = ["Lead Artist", "Guest Artist"]
