@@ -10,6 +10,14 @@ import pytest
 from apit.store import motion_artwork
 
 
+@pytest.fixture(autouse=True)
+def isolate_apple_music_cache(monkeypatch, tmp_path):
+    from apit.store import apple_music_cache
+
+    monkeypatch.setattr(apple_music_cache, "app_data_directory", lambda: tmp_path)
+    monkeypatch.setattr(apple_music_cache, "_maintenance_done", False)
+
+
 def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
     monkeypatch, tmp_path
 ):
