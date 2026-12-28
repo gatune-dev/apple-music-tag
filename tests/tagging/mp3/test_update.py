@@ -64,7 +64,7 @@ def test_real_mp3_update_removes_embedded_unsynchronised_lyrics(
 
 
     path = tmp_path / "track.mp3"
-    subprocess.run(  # noqa: S603 - Executable resolved with shutil.which; arguments are fixed.
+    subprocess.run(  # noqa: S603 - Executable resolved with Nova Tag dependency discovery; arguments are fixed.
         [
             ffmpeg,
             "-v",
