@@ -341,10 +341,20 @@ def main(*, wake_on_start: bool = False) -> None:
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
+    def request_processing_cancel() -> None:
+        cancel_event = active_lidarr_cancel["event"]
+        if cancel_event is None or cancel_event.is_set():
+            return
+        cancel_event.set()
+        cancel_button.configure(state="disabled")
+        status_value.set("Cancellation requested; waiting for the current operation to stop…")
+        append_log("Cancellation requested by the user.")
+
     cancel_button = ttk.Button(
-        controls, text="Cancel processing", state="disabled",
-        command=lambda: active_lidarr_cancel["event"].set()
-        if active_lidarr_cancel["event"] is not None else None,
+        controls,
+        text="Cancel processing",
+        state="disabled",
+        command=request_processing_cancel,
     )
     cancel_button.pack(side="left", padx=(8, 0))
     resume_lidarr_button = ttk.Button(
