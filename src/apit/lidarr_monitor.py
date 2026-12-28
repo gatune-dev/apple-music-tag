@@ -65,6 +65,90 @@ def default_monitor_state_path() -> Path:
     return app_data_directory() / "lidarr-monitor-state.json"
 
 
+def default_pending_queue_path() -> Path:
+    """Return the durable store path for albums explicitly deferred by the user."""
+    from apit.store.dependencies import app_data_directory
+
+    return app_data_directory() / "lidarr-pending-queue.json"
+
+
+class LidarrPendingQueueStore:
+    """Persist deferred album records independently from the history polling cursor."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or default_pending_queue_path()
+        self._lock = threading.RLock()
+
+    def load(self) -> tuple[LidarrAlbumImport, ...]:
+        with self._lock:
+            try:
+                payload = json.loads(self.path.read_text(encoding="utf-8"))
+            except (FileNotFoundError, OSError, json.JSONDecodeError):
+                return ()
+            if not isinstance(payload, dict) or payload.get("version") != 1:
+                return ()
+            records = payload.get("pending")
+            if not isinstance(records, list):
+                return ()
+            restored = []
+            for item in records:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    album_id = int(item["album_id"])
+                    paths = tuple(
+                        Path(value) for value in item["track_paths"]
+                        if isinstance(value, str) and value.strip()
+                    )
+                    event_ids = tuple(sorted({
+                        int(value) for value in item["event_ids"]
+                        if int(value) > 0
+                    }))
+                    latest = str(item["latest_event_date"])
+                    first = str(item.get("first_event_date") or latest)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if album_id <= 0 or not paths or not event_ids:
+                    continue
+                restored.append(
+                    LidarrAlbumImport(album_id, paths, event_ids, latest, first)
+                )
+            return order_imports_fifo(restored)
+
+    def save(self, imports) -> None:
+        """Atomically replace the complete deferred queue; never store active jobs."""
+        ordered = order_imports_fifo(tuple(imports))
+        payload = {
+            "version": 1,
+            "pending": [
+                {
+                    "album_id": item.album_id,
+                    "track_paths": [str(path) for path in item.track_paths],
+                    "event_ids": list(item.event_ids),
+                    "latest_event_date": item.latest_event_date,
+                    "first_event_date": item.first_event_date or item.latest_event_date,
+                }
+                for item in ordered
+            ],
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\\n"
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+            try:
+                with temporary.open("w", encoding="utf-8", newline="\\n") as stream:
+                    stream.write(encoded)
+                    stream.flush()
+                    import os
+                    os.fsync(stream.fileno())
+                temporary.replace(self.path)
+            finally:
+                try:
+                    temporary.unlink()
+                except FileNotFoundError:
+                    pass
+
+
 def _parse_datetime(value: str | None) -> datetime | None:
     if not value:
         return None
