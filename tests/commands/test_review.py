@@ -1098,6 +1098,18 @@ def test_featured_track_without_individual_artist_identity_is_rejected():
         review._validate_artist_credits([song])
 
 
+def test_artist_credit_failure_names_the_source_track():
+    song = _sample_songs()[0]
+    song.title = "Shut Up (feat. Suku)"
+    song.artist = "Chase & Status"
+    song.artists = ["Chase & Status"]
+
+    with pytest.raises(ValueError, match=r"Track 1 \(03 - Shut Up\.flac\)"):
+        review._validate_artist_credits(
+            [song], [Path("03 - Shut Up.flac")]
+        )
+
+
 def test_featured_track_with_structured_individual_artists_is_accepted():
     song = _sample_songs()[0]
     song.title = "Shut Up (feat. Suku)"
