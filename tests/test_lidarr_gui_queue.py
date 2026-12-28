@@ -53,7 +53,8 @@ def test_manual_and_automatic_processing_expose_cancellation():
     source = GUI_SOURCE.read_text(encoding="utf-8")
 
     assert 'text="Cancel processing"' in source
-    assert 'active_lidarr_cancel["event"].set()' in source
+    assert 'cancel_event = active_lidarr_cancel["event"]' in source
+    assert "cancel_event.set()" in source
     assert 'elif event[0] == "lidarr_import_cancelled":' in source
     assert 'elif event[0] == "cancelled":' in source
     assert "cancel_event=cancel_event" in source
