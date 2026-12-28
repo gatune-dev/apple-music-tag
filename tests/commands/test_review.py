@@ -1656,3 +1656,29 @@ def test_review_album_honours_pre_requested_cancellation(monkeypatch, tmp_path):
 
     with pytest.raises(InterruptedError, match="cancelled"):
         review.review_album(tmp_path, cancel_event=cancel_event)
+
+def test_blocking_metadata_lookup_can_be_cancelled_promptly():
+    import threading
+
+    cancel_event = threading.Event()
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocking_lookup():
+        started.set()
+        release.wait(5)
+        return "finished"
+
+    def request_cancel():
+        assert started.wait(2)
+        cancel_event.set()
+
+    cancel_thread = threading.Thread(target=request_cancel, daemon=True)
+    cancel_thread.start()
+    try:
+        with pytest.raises(InterruptedError, match="cancelled"):
+            review._run_cancellable(blocking_lookup, cancel_event)
+    finally:
+        release.set()
+        cancel_thread.join(timeout=2)
+
