@@ -303,3 +303,10 @@ Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecess
 - Apple Music static artwork was retrieved successfully using the 10,000px request after the 100,000px request returned HTTP 400. No animated artwork was available for this edition; static embedded artwork remained.
 - User-visible run ended with `Album processing completed successfully`; manual log was copied to clipboard.
 - Remaining acceptance: user review of the resulting album, then a separate genuine Lidarr-triggered import to verify the automatic wake/queue flow. No Actions run.
+
+
+## Apple Music cache log-noise reduction (2026-12-28)
+
+- Reduced the repetitive successful Apple Music catalogue cache-hit message from INFO to DEBUG. Cache behaviour, cache keys, expiry and error reporting are unchanged.
+- The conversion-quality selector remains planned but is not yet implemented. It must not be treated as available until the GUI preference, persistent setting, AAC encoder path, codec validation, manual/Lidarr propagation and tests are committed together.
+- No GitHub Actions workflow was triggered.
