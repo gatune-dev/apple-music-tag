@@ -146,6 +146,49 @@ def choose_edition_dialog(root, tk, ttk, candidates, format_candidate):
     return result["choice"]
 
 
+def confirm_missing_musicbrainz_dialog(root, tk, ttk, message: str) -> bool:
+    """Ask before processing an album that has no detected MusicBrainz tags."""
+    dialog = tk.Toplevel(root)
+    dialog.title("MusicBrainz tags not found")
+    dialog.transient(root)
+    dialog.resizable(False, False)
+    dialog.columnconfigure(0, weight=1)
+    result = {"continue": False}
+
+    ttk.Label(
+        dialog,
+        text=message,
+        wraplength=420,
+        justify="left",
+    ).grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 16))
+
+    buttons = ttk.Frame(dialog)
+    buttons.grid(row=1, column=0, sticky="e", padx=20, pady=(0, 16))
+
+    def continue_processing():
+        result["continue"] = True
+        dialog.destroy()
+
+    def cancel_processing():
+        dialog.destroy()
+
+    ttk.Button(buttons, text="Cancel", command=cancel_processing).pack(side="right")
+    ttk.Button(buttons, text="Continue", command=continue_processing).pack(
+        side="right", padx=(0, 8)
+    )
+    dialog.protocol("WM_DELETE_WINDOW", cancel_processing)
+    dialog.grab_set()
+    dialog.focus_set()
+    dialog.update_idletasks()
+    width = max(460, dialog.winfo_reqwidth())
+    height = dialog.winfo_reqheight()
+    x = max(0, (dialog.winfo_screenwidth() - width) // 2)
+    y = max(0, (dialog.winfo_screenheight() - height) // 2)
+    dialog.geometry(f"{width}x{height}+{x}+{y}")
+    root.wait_window(dialog)
+    return result["continue"]
+
+
 def main(*, wake_on_start: bool = False) -> None:
     """Open the GUI and run the same album-finalization engine as Lidarr."""
     from apit.gui_runtime import (
@@ -375,6 +418,13 @@ def main(*, wake_on_start: bool = False) -> None:
         events.put(("choose", candidates, ready, result))
         ready.wait()
         return result["choice"]
+
+    def confirm_missing_musicbrainz(message: str) -> bool:
+        ready = threading.Event()
+        result = {"continue": False}
+        events.put(("confirm_missing_musicbrainz", message, ready, result))
+        ready.wait()
+        return result["continue"]
 
     def start(*, preview_only: bool) -> None:
         nonlocal running
@@ -759,6 +809,7 @@ def main(*, wake_on_start: bool = False) -> None:
                             if monitor is not None
                             else None
                         ),
+                        confirm_missing_musicbrainz_fn=confirm_missing_musicbrainz,
                     )
                     if monitor is not None:
                         # A processing failure is terminal for this import event.
@@ -1036,6 +1087,12 @@ def main(*, wake_on_start: bool = False) -> None:
                     candidates, ready, result = event[1:]
                     result["choice"] = choose_edition_dialog(
                         root, tk, ttk, candidates, format_candidate
+                    )
+                    ready.set()
+                elif event[0] == "confirm_missing_musicbrainz":
+                    message, ready, result = event[1:]
+                    result["continue"] = confirm_missing_musicbrainz_dialog(
+                        root, tk, ttk, message
                     )
                     ready.set()
                 elif event[0] == "progress":
