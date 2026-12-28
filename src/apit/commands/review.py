@@ -1179,6 +1179,7 @@ def review_album(
     except Exception as error:
         output_fn(f"Metadata retrieval failed: {error}. No files were changed.")
         return None, CommandResult.FAIL
+    _raise_if_cancelled(cancel_event)
     if not songs:
         output_fn(
             "The selected edition returned no track metadata. No files were changed."
@@ -1221,6 +1222,7 @@ def review_album(
     except Exception as error:
         output_fn(f"Artwork retrieval failed: {error}. No files were changed.")
         return None, CommandResult.FAIL
+    _raise_if_cancelled(cancel_event)
     if artwork is None:
         output_fn(
             "No Apple Music page or catalogue artwork was available; "
@@ -1240,6 +1242,7 @@ def review_album(
             f"Artist metadata safety check failed: {error}. No files were changed."
         )
         return None, CommandResult.FAIL
+    _raise_if_cancelled(cancel_event)
     _apply_artist_tag_policy(songs, output_fn)
 
     # FFmpeg writes each FLAC beside its source with an M4A extension. Plan the
