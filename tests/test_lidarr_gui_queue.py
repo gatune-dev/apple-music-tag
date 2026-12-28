@@ -38,3 +38,25 @@ def test_manual_and_lidarr_album_jobs_share_one_serial_worker():
         'or lidarr_pending_queue.empty():'
     ) in source
     assert "for imported_album in order_imports_fifo(imports):" in source
+
+
+def test_recovered_lidarr_imports_require_explicit_user_consent():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+
+    assert 'lidarr_queue_consent = {"granted": False, "prompt_pending": False}' in source
+    assert 'not lidarr_queue_consent["granted"]' in source
+    assert 'elif event[0] == "lidarr_import_consent_required":' in source
+    assert 'messagebox.askyesno(' in source
+    assert "Choose No to leave them queued" in source
+    assert "Resume queued Lidarr albums" in source
+
+
+def test_manual_and_automatic_processing_expose_cancellation():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+
+    assert 'text="Cancel processing"' in source
+    assert 'active_lidarr_cancel["event"].set()' in source
+    assert 'elif event[0] == "lidarr_import_cancelled":' in source
+    assert 'elif event[0] == "cancelled":' in source
+    assert "cancel_event=cancel_event" in source
+    assert "cancel_event=manual_cancel_event" in source
