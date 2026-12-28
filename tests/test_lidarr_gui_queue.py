@@ -33,7 +33,7 @@ def test_manual_and_lidarr_album_jobs_share_one_serial_worker():
     source = GUI_SOURCE.read_text(encoding="utf-8")
 
     assert 'if running or lidarr_import_worker["active"]:' in source
-    assert 'not lidarr_queue_consent["granted"]' in source
+    assert 'not lidarr_auto_approved_folders' in source
     assert 'or lidarr_pending_queue.empty()' in source
     assert "for imported_album in order_imports_fifo(imports):" in source
 
@@ -41,12 +41,12 @@ def test_manual_and_lidarr_album_jobs_share_one_serial_worker():
 def test_recovered_lidarr_imports_require_explicit_user_consent():
     source = GUI_SOURCE.read_text(encoding="utf-8")
 
-    assert 'lidarr_queue_consent = {"granted": False, "prompt_pending": False}' in source
-    assert 'not lidarr_queue_consent["granted"]' in source
-    assert 'elif event[0] == "lidarr_import_consent_required":' in source
+    assert 'lidarr_queue_consent = {"prompt_pending": False}' in source
+    assert 'elif event[0] == "lidarr_restored_queue_consent_required":' in source
     assert 'messagebox.askyesno(' in source
     assert "Choose No to leave them queued" in source
     assert "Resume queued Lidarr albums" in source
+    assert "Previously deferred album(s) were restored" in source
 
 
 def test_manual_and_automatic_processing_expose_cancellation():
@@ -65,7 +65,7 @@ def test_cancelled_album_stays_pending_until_explicit_fifo_resume():
     source = GUI_SOURCE.read_text(encoding="utf-8")
 
     assert 'lidarr_pending_imports[folder_key] = imported_album' in source
-    assert 'lidarr_queue_consent["granted"] = False' in source
+    assert "lidarr_auto_approved_folders.clear()" in source
     assert "def resume_lidarr_queue() -> None:" in source
     assert "order_imports_fifo(" in source
     assert "tuple(lidarr_pending_imports.values())" in source
@@ -125,6 +125,8 @@ def test_declining_startup_consent_keeps_pending_albums_deferred():
     end = source.index('elif event[0] == "lidarr_pending_updated":', start)
     handler = source[start:end]
 
-    assert 'lidarr_queue_consent["granted"] = False' in handler
+    assert "lidarr_new_imports_waiting.clear()" in handler
+    assert 'if answer:' in handler
+    assert 'lidarr_auto_approved_folders.update(new_keys)' in handler
     assert "refresh_pending_lidarr_view()" in handler
-    assert "Nothing will start until you choose Resume." in source
+    assert 'status_value.set("New Lidarr album added to the pending queue.")' in handler
