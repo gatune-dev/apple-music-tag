@@ -1,5 +1,13 @@
 # Project Status
 
+## Latest correction — artist joiner and Lidarr consent regression tests
+
+- Fixed the featured-artist normalizer so it removes the literal words `feat`, `featuring` and `ft` before comparing compact artist identities. The previous over-escaped regular expression left `feat` in the comparison string and incorrectly rejected `Chase & Status feat. Suku`.
+- Reviewed the four Lidarr GUI test failures against the current implementation. The consent code had intentionally moved from a global granted/denied flag to per-album approved-folder tracking, so those tests were asserting obsolete internal variable names rather than the required user behaviour.
+- Updated the GUI regression tests to check the current per-album approval model: restored jobs receive their own consent prompt; declining leaves them pending; cancellation clears approval; and the worker only starts when there are explicitly approved folders.
+- The current implementation preserves the agreed distinction: a fresh import discovered during the first poll of a Lidarr-launched session is auto-approved on its own; a new import arriving while Nova Tag is already open prompts Process now / Add to queue; older deferred jobs remain separate.
+- Changes are committed on `feature/lidarr-integration`. Windows full-suite validation is pending. No GitHub Actions workflow was triggered.
+
 ## Latest implementation — complete individual contributor tags
 
 - Updated artist-credit reconciliation so an existing display credit may match an ordered subset of the structured MusicBrainz artist identities. This handles cases such as `Sustance & Visages` when MusicBrainz identifies `Sustance`, `Visages`, and an additional collaborator `Phoebe Freya`.
