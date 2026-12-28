@@ -824,6 +824,23 @@ def test_artist_tag_policy_rejects_ambiguous_same_name_lead_credit():
         review._apply_artist_tag_policy(songs, lambda _: None)
 
 
+def test_artist_tag_verification_requires_identical_ordered_contributor_lists():
+    song = _sample_songs()[0]
+    song.artist = "Lead Artist"
+    song.artist_values = ["Lead Artist", "Guest Artist"]
+    song.artists = ["Lead Artist", "Guest Artist"]
+    review._validate_artist_contributor_values(song)
+
+    song.artist_values = ["Lead Artist"]
+    with pytest.raises(ValueError, match="Every contributing artist must be written individually"):
+        review._validate_artist_contributor_values(song)
+
+    song.artist_values = ["Lead Artist", "Guest Artist"]
+    song.artists = ["Guest Artist", "Lead Artist"]
+    with pytest.raises(ValueError, match="same order"):
+        review._validate_artist_contributor_values(song)
+
+
 def test_mp4_metadata_readback_verifies_title_artists_advisory_and_artwork(
     monkeypatch, tmp_path
 ):
