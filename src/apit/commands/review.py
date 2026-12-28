@@ -420,7 +420,7 @@ def _apply_artist_tag_policy(
                 )
                 if identity_count > 1 and apple_artist.count(compact_name) < identity_count:
                     raise ValueError(
-                        f"{track_label} has distinct artist identities sharing "
+                        f"{track_label} has multiple distinct artist identities sharing "
                         f"the same credited name {name!r}, but its ARTIST display "
                         "credit cannot distinguish them. Review the credits before "
                         "writing; existing files are unchanged."
