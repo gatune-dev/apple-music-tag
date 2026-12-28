@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import threading
 from urllib.parse import urlencode
@@ -139,7 +140,6 @@ class LidarrPendingQueueStore:
                 with temporary.open("w", encoding="utf-8", newline="\\n") as stream:
                     stream.write(encoded)
                     stream.flush()
-                    import os
                     os.fsync(stream.fileno())
                 temporary.replace(self.path)
             finally:
