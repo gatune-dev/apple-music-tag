@@ -132,12 +132,12 @@ class LidarrPendingQueueStore:
                 for item in ordered
             ],
         }
-        encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\\n"
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.path.with_suffix(self.path.suffix + ".tmp")
             try:
-                with temporary.open("w", encoding="utf-8", newline="\\n") as stream:
+                with temporary.open("w", encoding="utf-8", newline="\n") as stream:
                     stream.write(encoded)
                     stream.flush()
                     os.fsync(stream.fileno())
