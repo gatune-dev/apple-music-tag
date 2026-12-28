@@ -2,26 +2,27 @@
 
 **Project:** Nova Tag  
 **Status:** Near completion — tagging and artwork workflows are complete; Lidarr integration is the final major development milestone  
-**Last updated:** 2026-12-27  
-**Estimated overall implementation progress:** **92%**  
-**Estimated remaining engineering effort:** **4–7 hours**, plus user-led Windows/Lidarr acceptance
+**Last updated:** 2026-12-28  
+**Estimated overall implementation progress:** **94%**  
+**Estimated remaining engineering effort:** **3–6 hours**, plus user-led Windows/Lidarr acceptance
 
-## Latest Lidarr processing review — 2026-12-27
+## Latest Lidarr readiness, consent and cancellation work — 2026-12-28
 
-- User-confirmed source-mode wake acceptance: Lidarr's Test action wakes an already-running Nova Tag instance and launches Nova Tag when it is closed. The LocalService-to-interactive-session Task Scheduler handoff is validated on the user's Windows installation.
-- The previous focused Windows suite passed **43 tests** before the current visible-queue/FIFO changes. A new FIFO regression test has been added; the updated focused suite still requires execution.
-- First real import attempt exposed a product defect: Nova Tag was processing on its worker thread while the main window remained on the Home view. Automatic processing log/progress events were written only to the Lidarr integration log, not to the normal processing window. This left the user unable to see edition selection, progress, completion or errors.
-- Source inspection found that FLAC conversion is present in the shared review engine and is invoked only after edition matching/selection and metadata validation. The conversion stage was not proven to have started during the user's failed attempt; the hidden processing/edition-selection experience is a plausible reason the original FLAC files remained untouched. The new processing view will surface the exact conversion stage or error. Do not claim FLAC conversion is fixed until a real run confirms ALAC M4A outputs and the final tag verification.
-- Implemented: Lidarr jobs now raise and focus the standard album-processing view, show the imported folder, live processing log and progress, and display explicit success/manual-review/failure states. The automatic job's logs are mirrored into the processing pane and the integration diagnostics.
-- Implemented: all imports share one worker and one FIFO queue, ordered by the first successful track-import timestamp. Manual and automatic album jobs are serialized so they cannot process concurrently. One Nova Tag process handles all queued albums.
-- Added first-import timestamp tracking, deterministic FIFO ordering, and regression coverage for out-of-order history results. Updated GUI event routing to expose automatic processing.
-- Added GUI code-integrity tests to protect the automatic processing view, visible log/progress/terminal-state routing, and serialization of manual and Lidarr jobs. GitHub Actions run #118 passed the full unit and integration workflow on Python 3.12, 3.13, 3.14 and 3.15. Run #122 also passed the full unit and integration workflow on all four Python versions after the ProgramData launcher-path changes and new regression tests.
-- Portable requirement remains mandatory: the final portable EXE must bundle the launcher and register its own executable as the scheduled-task action. The service-readable BAT is now staged under the dedicated `%PROGRAMDATA%\\NovaTagLidarr` folder, so the script path no longer depends on the portable EXE's folder or whether that folder contains spaces. The scheduled task still points to the actual portable EXE. Final portable build, clean-folder/relocation and closed-app wake acceptance remain outstanding.
-- Do not repeat an album test until the user has pulled the visible-processing changes and explicitly confirms the next disposable album is ready. Preserve the current staging files until the user chooses whether to remove them.
+- User-confirmed source-mode wake acceptance remains valid: Lidarr can wake the running app or launch it through the logged-in user's scheduled task. The portable EXE must still be validated separately.
+- The first live album attempt exposed a false readiness prerequisite: the integration waited for MusicBrainz album and track IDs on every file. This contradicted the agreed rule and could block processing indefinitely even when the album files had settled.
+- Fixed the readiness gate: Nova Tag now snapshots the complete album folder, including nested files and artwork, and starts the review engine once the snapshot remains unchanged for **3 uninterrupted seconds**. MusicBrainz IDs are no longer checked or required before processing. Any observed file change resets the quiet timer. A 15-minute safety timeout remains for folders that never settle.
+- Added regression coverage proving that albums without MusicBrainz IDs proceed after the quiet period, changes restart the timer, and cancellation interrupts the wait.
+- Added explicit user consent before processing recovered/pending Lidarr imports on application launch. The app no longer automatically takes over the user's session. Choosing No leaves the queue untouched; a visible Resume queued Lidarr albums button allows later opt-in.
+- Added a Cancel processing button for manual and Lidarr album jobs. Cancellation is checked during readiness, album review and staged publishing. FLAC conversion now uses a cancellable hidden FFmpeg process; cancelling removes temporary/validated partial outputs and retains original FLAC sources. During staged metadata publication, the existing rollback restores originals if cancellation is requested.
+- All Lidarr jobs remain serialized through one FIFO worker. A cancelled Lidarr import is held for an explicit resume decision on a later launch; it is not automatically restarted in the current session.
+- The first validation attempt caught a stale GUI source assertion and a temporary syntax issue; both were corrected. GitHub Actions run #146 is validating the latest consent, cancellation, quiet-period and process-cancellation changes across Python 3.12–3.15. Do not mark the batch fully validated until that run completes successfully.
+- FLAC conversion remains unaccepted on a real Windows album until the user sees the conversion stage and confirms validated ALAC M4A outputs and final metadata writes. Do not infer success from the new cancellation implementation.
+- Portable integration still requires final EXE build and clean-folder/relocation acceptance. The BAT launcher is staged under the dedicated `%PROGRAMDATA%\\NovaTagLidarr` folder, independent of the portable EXE location; the scheduled task targets the portable EXE itself.
+- Preserve the current Lidarr staging files. The next Windows test must first show the pending-import consent prompt, then wait for the user to approve processing.
 
 ## Overall progress
 
-`[██████████████████░░]` 92%
+`[███████████████████░]` 94%
 
 The percentage reflects the complete requested product, not just code written. Tagging, static artwork and animated WebP conversion are treated as completed because the user has confirmed they work successfully. Remaining work is concentrated on Lidarr integration, final portable acceptance and release preparation.
 
@@ -33,7 +34,7 @@ The percentage reflects the complete requested product, not just code written. T
 | Static cover retrieval and embedding | 100% | **Complete.** Artwork retrieval, fallback handling and embedding have succeeded in real album processing. |
 | Animated cover conversion (WebP) | 100% | **Complete.** User confirms conversion now works 100%. Windows playback verified at 1024×1024, 391 frames and 30 fps. Original MP4 is retained. The conversion pipeline enforces its 20 MB ceiling and validates output. |
 | Manual album GUI | 95% | **Functionally complete.** Real copied-album processing succeeded. Timestamped selectable log and Copy log action are implemented; the latest source changes still need a quick local GUI check. |
-| Lidarr integration engine | 95% source implementation | Direct API history polling, import recovery/deduplication, MusicBrainz readiness, visible processing, one serialized worker and timestamp-based FIFO queue are implemented. The latest queue/UI changes require focused regression tests and a new Windows album acceptance run. |
+| Lidarr integration engine | 95% source implementation | Direct API history polling, import recovery/deduplication, the 3-second full-folder quiet period (without a MusicBrainz prerequisite), explicit queue consent, cancellable processing, visible progress, one serialized worker and timestamp-based FIFO queue are implemented. The latest quiet-period, consent and cancellation changes require successful CI and a new Windows album acceptance run. |
 | GUI-based Lidarr setup and management | 100% source-mode wake path | User confirmed both running-app wake and closed-app launch from Lidarr Test. LocalService-to-interactive-session handoff works. Portable EXE acceptance remains outstanding. |
 | Portable Windows packaging | 92% | Existing one-folder portable and single-EXE bootstrap checks passed. The Lidarr Custom Script is bundled, frozen task registration targets the portable EXE with `--lidarr-wake`, and the service launcher is staged in ProgramData independently of the EXE folder. Final build, clean-folder and relocation acceptance remain. |
 | Release readiness | 75% | Public repository has been consolidated on `main`; the completed implementation is promoted. Remaining work is Lidarr acceptance, one final portable build, clean-location testing and controlled beta release. |
@@ -100,7 +101,7 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Only after these checks pass, run one real test album through Lidarr using a disposable/staged copy. Verify event handling, processing, GUI diagnostics, repeat-event behavior and safe failure/review outcomes.
 - Do not move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically.
 
-**The initial real album attempt exposed missing UI visibility and did not verify FLAC conversion. Do not repeat the album test until the updated source is pulled, focused/full tests pass, and the user explicitly confirms the next disposable album is ready.**
+**Do not run an album automatically on launch. Always obtain explicit user approval for pending imports. Confirm the three-second quiet gate and cancellation behaviour before another real album acceptance run.**
 
 ## Development workflow — source first
 
