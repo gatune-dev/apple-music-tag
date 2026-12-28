@@ -298,7 +298,11 @@ def _validate_artist_credits(
     import re
 
     for index, song in enumerate(songs):
-        source_name = f" ({files[index].name})" if files is not None and index < len(files) else ""
+        source_name = (
+            f" ({files[index].name})"
+            if files is not None and index < len(files)
+            else ""
+        )
         track_label = f"Track {song.track_number}{source_name}"
         if (
             len(song.artists) == 1
