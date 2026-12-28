@@ -97,7 +97,7 @@ def _musicbrainz_tag_status(paths: list[Path]) -> tuple[bool, list[str]]:
     return not missing, missing
 
 
-def _wait_for_musicbrainz_tags(
+def _wait_for_album_quiet_period(
     paths: list[Path],
     *,
     album_folder: Path | None = None,
@@ -108,68 +108,53 @@ def _wait_for_musicbrainz_tags(
     monotonic=time.monotonic,
     sleep=time.sleep,
     output_fn=print,
+    cancel_event=None,
 ) -> None:
-    """Wait for MusicBrainz IDs on every track, then require 3 quiet seconds."""
+    """Wait until every album file has remained unchanged for the quiet period."""
     if start_delay < 0 or quiet_seconds <= 0 or poll_interval <= 0 or timeout <= 0:
         raise ValueError("Lidarr tag-wait timing values must be positive (delay may be zero).")
     deadline = monotonic() + timeout
     output_fn("Waiting for Lidarr to apply MusicBrainz metadata to every imported audio file...")
     sleep(min(start_delay, max(0.0, deadline - monotonic())))
-    tags_ready = False
+    folder = album_folder or paths[0].parent
     previous_snapshot = None
     quiet_since = None
     while monotonic() < deadline:
-        all_tagged, missing = _musicbrainz_tag_status(paths)
-        if not all_tagged:
-            tags_ready = False
-            previous_snapshot = None
-            quiet_since = None
-            if int(monotonic()) % 5 == 0:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Album processing was cancelled before tagging began.")
+        snapshot = _album_file_snapshot(folder)
+        now = monotonic()
+        if previous_snapshot is None:
+            previous_snapshot = snapshot
+            quiet_since = now
+            output_fn(
+                f"Monitoring all album files for changes; processing will begin after "
+                f"{quiet_seconds:g} uninterrupted seconds."
+            )
+        elif snapshot != previous_snapshot:
+            previous_snapshot = snapshot
+            quiet_since = now
+            output_fn(
+                "Album files changed; restarting the "
+                f"{quiet_seconds:g}-second quiet period."
+            )
+        elif quiet_since is not None and now - quiet_since >= quiet_seconds:
+            final_snapshot = _album_file_snapshot(folder)
+            if final_snapshot == previous_snapshot:
                 output_fn(
-                    f"Waiting for MusicBrainz tags on {len(missing)} track(s): "
-                    + ", ".join(missing[:8])
+                    f"No album files changed for {quiet_seconds:g} seconds; "
+                    "Nova Tag processing may begin."
                 )
-        else:
-            folder = album_folder or paths[0].parent
-            snapshot = _album_file_snapshot(folder)
-            now = monotonic()
-            if not tags_ready:
-                tags_ready = True
-                previous_snapshot = snapshot
-                quiet_since = now
-                output_fn(
-                    f"MusicBrainz album and track IDs are present on all {len(paths)} imported tracks. "
-                    f"Checking for further changes for {quiet_seconds:g} seconds."
-                )
-            elif snapshot != previous_snapshot:
-                previous_snapshot = snapshot
-                quiet_since = now
-                output_fn("Album files changed after MusicBrainz tagging; restarting the 3-second quiet period.")
-            elif quiet_since is not None and now - quiet_since >= quiet_seconds:
-                still_tagged, _still_missing = _musicbrainz_tag_status(paths)
-                final_snapshot = _album_file_snapshot(folder)
-                if still_tagged and final_snapshot == previous_snapshot:
-                    output_fn(
-                        "MusicBrainz tags verified on every track and no album files changed "
-                        f"for {quiet_seconds:g} seconds; Nova Tag processing may begin."
-                    )
-                    return
-                if not still_tagged:
-                    tags_ready = False
-                    previous_snapshot = None
-                    quiet_since = None
-                    output_fn("MusicBrainz tags changed during final verification; waiting again.")
-                else:
-                    previous_snapshot = final_snapshot
-                    quiet_since = now
+                return
+            previous_snapshot = final_snapshot
+            quiet_since = now
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
         sleep(min(poll_interval, remaining))
     raise TimeoutError(
-        "MusicBrainz tags were not confirmed on every imported track, followed by "
-        f"{quiet_seconds:g} seconds without album-file changes, within {timeout:g} seconds. "
-        "No Nova Tag metadata changes were made."
+        f"Album files did not remain unchanged for {quiet_seconds:g} seconds "
+        f"within the {timeout:g}-second readiness window. No Nova Tag metadata changes were made."
     )
 
 def _settle_settings(environment: dict[str, str]) -> tuple[float, float, float, float]:
@@ -212,8 +197,9 @@ def process_imported_album(
     select_candidate_fn=None,
     output_fn=print,
     progress_fn=None,
+    cancel_event=None,
 ):
-    """Run the standard tag-readiness gate and shared review engine for an API import."""
+    """Run the album quiet-period gate and shared review engine for an API import."""
     paths = [Path(path) for path in track_paths]
     if not paths:
         raise ValueError("Lidarr did not provide any imported audio-file paths.")
@@ -230,7 +216,7 @@ def process_imported_album(
         )
     folder = next(iter(parents))
     start_delay, quiet_seconds, poll_interval, timeout = _settle_settings({})
-    _wait_for_musicbrainz_tags(
+    _wait_for_album_quiet_period(
         paths,
         start_delay=start_delay,
         quiet_seconds=quiet_seconds,
@@ -238,6 +224,7 @@ def process_imported_album(
         poll_interval=poll_interval,
         timeout=timeout,
         output_fn=output_fn,
+        cancel_event=cancel_event,
     )
     _selected, result = review_album(
         folder,
@@ -246,6 +233,7 @@ def process_imported_album(
         output_fn=output_fn,
         select_candidate_fn=select_candidate_fn,
         progress_fn=progress_fn,
+        cancel_event=cancel_event,
     )
     return result
 
@@ -281,7 +269,7 @@ def main(environment: dict[str, str] | None = None) -> int:
         start_delay, stable_seconds, poll_interval, timeout = _settle_settings(
             environment
         )
-        _wait_for_musicbrainz_tags(
+        _wait_for_album_quiet_period(
             tracks,
             start_delay=start_delay,
             quiet_seconds=stable_seconds,
