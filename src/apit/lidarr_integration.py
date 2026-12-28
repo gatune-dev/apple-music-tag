@@ -87,7 +87,8 @@ def _track_tag_snapshot(path: Path) -> tuple:
     }
     values = []
     for key, value in tags.items():
-        if str(key).casefold() in ignored_artwork_keys:
+        tag_key = str(key).casefold()
+        if tag_key.split(":", 1)[0] in ignored_artwork_keys:
             continue
         values.append((str(key), _tag_value_signature(value)))
     return tuple(sorted(values, key=lambda item: item[0].casefold()))
