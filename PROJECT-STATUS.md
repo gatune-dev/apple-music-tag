@@ -265,3 +265,13 @@ Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecess
 - Added `tests/test_gui_syntax.py` to parse the GUI module as Python during the test suite, so a syntax error in this entry point is caught before release.
 - User-reported Windows launch failure is not considered resolved until the user pulls the fix and confirms the GUI opens.
 - Local Windows validation pending; no GitHub Actions workflow was triggered.
+
+
+## Zero-skip test policy (2026-12-28)
+
+- Removed the opt-in integration-test gate: tests marked `integration` now run during the normal `python -m pytest` invocation.
+- Replaced FFmpeg/FFprobe PATH-only lookup in media integration tests with Nova Tag's managed dependency resolver. Missing required media tools now fail with an actionable installation message instead of skipping real conversion/readback coverage.
+- Removed the Windows symlink-privilege-dependent test; deterministic reparse-point detection remains covered through a mocked Windows reparse-point attribute, so the security behavior is tested on all Windows configurations without requiring Developer Mode or elevated privileges.
+- Added a pytest session guard that turns any unexpected skipped test into a failing test-suite result and prints the skipped test IDs.
+- Reviewed the test tree for skip markers and skip calls; no intentional skip branches remain in the test suite. External Apple/iTunes integration checks now run as part of the default suite and will report network/API problems as failures rather than silently being excluded.
+- Local Windows validation is pending. Do not treat this change as verified until the user pulls it and receives a result of zero skipped tests. No GitHub Actions workflow was triggered.
