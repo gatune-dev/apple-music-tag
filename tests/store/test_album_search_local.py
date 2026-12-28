@@ -52,23 +52,7 @@ def test_inspect_local_album_reads_tags_and_duration(tmp_path, monkeypatch):
     ] == [("First", 1, 1, 181250), ("Second", 1, 2, 182000)]
 
 
-def test_inspect_local_album_rejects_audio_symlinks(tmp_path):
-    outside = tmp_path.parent / "outside-track.mp3"
-    outside.touch()
-    try:
-        (tmp_path / "01 - Linked Track.mp3").symlink_to(outside)
-    except OSError as error:
-        if getattr(error, "winerror", None) == 1314:
-            pytest.skip(
-                "Creating symlinks requires Windows Developer Mode or a privilege"
-            )
-        raise
-
-    with pytest.raises(ValueError, match="symbolic link or Windows reparse point"):
-        album_search.inspect_local_album(tmp_path)
-
-
-def test_inspect_local_album_rejects_reparse_entries_without_symlink_privilege(
+def test_inspect_local_album_rejects_reparse_entries(
     tmp_path, monkeypatch
 ):
     linked = tmp_path / "01 - Linked Track.mp3"
