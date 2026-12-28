@@ -494,10 +494,11 @@ def main(*, wake_on_start: bool = False) -> None:
             ).casefold()
             lidarr_pending_queue.put(folder_key)
         lidarr_queue_consent["granted"] = True
-        resume_lidarr_button.configure(state="disabled")
+        refresh_pending_lidarr_view()
         start_lidarr_import_worker()
 
     resume_lidarr_button.configure(command=resume_lidarr_queue)
+    pending_resume_button.configure(command=resume_lidarr_queue)
 
     preview_button.configure(command=lambda: start(preview_only=True))
     process_button.configure(command=lambda: start(preview_only=False))
@@ -525,6 +526,31 @@ def main(*, wake_on_start: bool = False) -> None:
         text="Process individual albums yourself, or connect Lidarr for post-import automation.",
         wraplength=560,
     ).pack(anchor="w", pady=(18, 0))
+
+    pending_lidarr_frame = ttk.LabelFrame(
+        home_frame, text="Pending Lidarr albums", padding=10
+    )
+    pending_lidarr_frame.pack(fill="x", pady=(18, 0))
+    pending_lidarr_status = tk.StringVar(value="No pending Lidarr albums.")
+    ttk.Label(
+        pending_lidarr_frame, textvariable=pending_lidarr_status, wraplength=560
+    ).pack(anchor="w", pady=(0, 6))
+    pending_lidarr_list = tk.Listbox(
+        pending_lidarr_frame,
+        height=4,
+        background="#17191c",
+        foreground="#e8eaed",
+        selectbackground="#365b85",
+        relief="flat",
+        activestyle="none",
+    )
+    pending_lidarr_list.pack(fill="x")
+    pending_resume_button = ttk.Button(
+        pending_lidarr_frame,
+        text="Resume pending albums",
+        state="disabled",
+    )
+    pending_resume_button.pack(anchor="e", pady=(8, 0))
 
     # Keep the entire Lidarr page reachable on shorter windows and smaller displays.
     # The log can grow, but it must never push the script path or setup guidance off-screen.
@@ -683,6 +709,39 @@ def main(*, wake_on_start: bool = False) -> None:
     lidarr_cancelled_event_ids: set[int] = set()
     active_lidarr_cancel = {"event": None}
 
+    def refresh_pending_lidarr_view() -> None:
+        pending_lidarr_list.delete(0, "end")
+        pending = order_imports_fifo(tuple(lidarr_pending_imports.values()))
+        for imported_album in pending:
+            if not imported_album.track_paths:
+                continue
+            album_folder = imported_album.track_paths[0].parent
+            pending_lidarr_list.insert(
+                "end",
+                f"{album_folder.parent.name} — {album_folder.name} "
+                f"(Lidarr album {imported_album.album_id})",
+            )
+        count = len(pending)
+        if count:
+            pending_lidarr_status.set(
+                f"{count} album(s) are waiting. Nothing will start until you choose Resume."
+                if not lidarr_queue_consent["granted"]
+                else f"{count} album(s) are waiting in the FIFO queue."
+            )
+        else:
+            pending_lidarr_status.set("No pending Lidarr albums.")
+        can_resume = (
+            count > 0
+            and not lidarr_queue_consent["granted"]
+            and not lidarr_import_worker["active"]
+        )
+        pending_resume_button.configure(
+            state="normal" if can_resume else "disabled"
+        )
+        resume_lidarr_button.configure(
+            state="normal" if can_resume else "disabled"
+        )
+
     def start_lidarr_monitor(connection) -> None:
         current = lidarr_monitor_runtime.get("monitor")
         if current is not None and current.connection == connection:
@@ -785,6 +844,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 imported_album = lidarr_pending_imports.pop(folder_key, None)
                 if imported_album is None:
                     continue
+                events.put(("lidarr_pending_updated",))
                 lidarr_active_folders.add(folder_key)
                 cancel_event = threading.Event()
                 active_lidarr_cancel["event"] = cancel_event
@@ -899,6 +959,8 @@ def main(*, wake_on_start: bool = False) -> None:
                     first_date,
                 )
                 added = True
+        if added:
+            refresh_pending_lidarr_view()
         if added and not lidarr_queue_consent["granted"] and not lidarr_queue_consent["prompt_pending"]:
             lidarr_queue_consent["prompt_pending"] = True
             events.put(("lidarr_import_consent_required", len(lidarr_pending_imports)))
@@ -1197,8 +1259,10 @@ def main(*, wake_on_start: bool = False) -> None:
                         start_lidarr_import_worker()
                     else:
                         lidarr_queue_consent["granted"] = False
-                        resume_lidarr_button.configure(state="normal")
+                        refresh_pending_lidarr_view()
                         status_value.set("Lidarr albums are queued; nothing will process until you resume them.")
+                elif event[0] == "lidarr_pending_updated":
+                    refresh_pending_lidarr_view()
                 elif event[0] == "lidarr_import_started":
                     imported_album = event[1]
                     folder = imported_album.track_paths[0].parent
@@ -1244,7 +1308,7 @@ def main(*, wake_on_start: bool = False) -> None:
                         "Album processing cancelled. Original files were retained; "
                         "use Resume queued Lidarr albums when you are ready."
                     )
-                    resume_lidarr_button.configure(state="normal")
+                    refresh_pending_lidarr_view()
                     append_log(f"Cancelled Lidarr album {imported_album.album_id}: {reason}")
                     append_log("The cancelled import remains queued until you explicitly resume it.")
                 elif event[0] == "cancelled":
@@ -1307,9 +1371,7 @@ def main(*, wake_on_start: bool = False) -> None:
                         )
                 elif event[0] == "lidarr_import_worker_idle":
                     lidarr_import_worker["active"] = False
-                    resume_lidarr_button.configure(
-                        state="normal" if lidarr_pending_imports else "disabled"
-                    )
+                    refresh_pending_lidarr_view()
                     start_lidarr_import_worker()
                 elif event[0] == "lidarr_wake_requested":
                     append_lidarr_log("Received a Lidarr wake-up request.")
