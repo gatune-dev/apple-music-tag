@@ -271,6 +271,7 @@ def process_imported_album(
     skip_quiet_period: bool = False,
     ready_callback=None,
     confirm_missing_musicbrainz_fn=None,
+    conversion_quality: str = "alac",
 ):
     """Run the album quiet-period gate and shared review engine for an API import."""
     paths = [Path(path) for path in track_paths]
@@ -365,6 +366,7 @@ def process_imported_album(
         select_candidate_fn=select_candidate_fn,
         progress_fn=progress_fn,
         cancel_event=cancel_event,
+        conversion_quality=conversion_quality,
     )
     return result
 
