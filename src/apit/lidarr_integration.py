@@ -83,7 +83,7 @@ def _tag_text_values(value: object) -> tuple[str, ...]:
                 item = str(item)
         elif not isinstance(item, str):
             item = str(item)
-        text = item.strip().strip("\\x00")
+        text = item.strip().strip(chr(0))
         if text:
             result.append(text)
     return tuple(result)
@@ -142,6 +142,7 @@ def _wait_for_musicbrainz_tags(
     deadline = monotonic() + timeout
     output_fn("Checking every imported track for MusicBrainz album/release and track IDs...")
     last_report = None
+    last_report_at = None
     while True:
         if cancel_event is not None and cancel_event.is_set():
             raise InterruptedError("Album processing was cancelled during MusicBrainz readiness checking.")
@@ -159,12 +160,13 @@ def _wait_for_musicbrainz_tags(
                 "No album files were changed."
             )
         report = tuple(path.name for path in missing)
-        if report != last_report:
+        if report != last_report or last_report_at is None or now - last_report_at >= 10:
             output_fn(
-                f"Waiting for MusicBrainz IDs on {len(missing)} track(s): "
-                + ", ".join(report)
+                f"Waiting for MusicBrainz IDs on {len(missing)} track(s) "
+                f"(readiness timeout in {remaining:.0f}s): " + ", ".join(report)
             )
             last_report = report
+            last_report_at = now
         sleep(min(poll_interval, remaining))
 
 
