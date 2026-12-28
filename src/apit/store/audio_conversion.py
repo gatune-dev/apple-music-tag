@@ -141,23 +141,28 @@ def convert_flac_to_alac(
             raise InterruptedError("FLAC conversion was cancelled; original FLAC files were retained.")
         # Inspect the source first so we can explicitly map attached cover art.
         # Executable paths are resolved explicitly; arguments are passed without a shell.
-        source_probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
-            [
-                ffprobe_path,
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=index,codec_type,codec_name,sample_rate,channels:stream_disposition=attached_pic",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "json",
-                str(source),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            source_probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
+                [
+                    ffprobe_path,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=index,codec_type,codec_name,sample_rate,channels:stream_disposition=attached_pic",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "json",
+                    str(source),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except Exception as error:
+            raise RuntimeError(
+                f"Could not inspect FLAC track {source.name}: {error}"
+            ) from error
         source_metadata: dict[str, Any] = json.loads(source_probe.stdout)
         source_streams = source_metadata.get("streams", [])
         audio_streams = [
@@ -281,10 +286,13 @@ def convert_flac_to_alac(
             )
         except Exception as error:
             temporary_path.unlink(missing_ok=True)
+            for result in results:
+                result.output.unlink(missing_ok=True)
             if isinstance(error, InterruptedError):
-                for result in results:
-                    result.output.unlink(missing_ok=True)
-            raise
+                raise
+            raise RuntimeError(
+                f"FLAC track {source.name} failed conversion or validation: {error}"
+            ) from error
 
     # Album-wide safety gate: do not remove any source until every output has
     # passed validation and has been moved into its final destination.
