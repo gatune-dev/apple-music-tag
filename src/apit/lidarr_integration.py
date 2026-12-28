@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import hashlib
 import os
 from pathlib import Path
 import sys
@@ -64,19 +65,71 @@ def _track_snapshot(paths: list[Path]) -> tuple[tuple[str, int, int, int], ...]:
     return tuple(sorted(snapshot))
 
 
-def _album_file_snapshot(folder: Path) -> tuple[tuple[str, int, int, int], ...]:
-    """Snapshot every regular file in the album folder, including nested disc folders."""
+def _tag_value_signature(value):
+    """Return a stable, lightweight representation of a Mutagen tag value."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, bytes):
+        return ("bytes", hashlib.sha256(value).hexdigest(), len(value))
+    if isinstance(value, (list, tuple)):
+        return tuple(_tag_value_signature(item) for item in value)
+    if hasattr(value, "text"):
+        return ("text", _tag_value_signature(value.text))
+    if hasattr(value, "data"):
+        return ("data", _tag_value_signature(value.data))
+    return str(value)
+
+
+def _track_tag_snapshot(path: Path) -> tuple:
+    """Read the actual embedded track tags without requiring any specific tag."""
+    from mutagen import File as MutagenFile
+
+    audio = MutagenFile(path, easy=False)
+    if audio is None:
+        return ("unreadable-audio-metadata",)
+    tags = getattr(audio, "tags", None)
+    if not tags:
+        return ()
+    ignored_artwork_keys = {
+        "apic",
+        "pic",
+        "covr",
+        "metadata_block_picture",
+    }
+    values = []
+    for key, value in tags.items():
+        if str(key).casefold() in ignored_artwork_keys:
+            continue
+        values.append((str(key), _tag_value_signature(value)))
+    return tuple(sorted(values, key=lambda item: item[0].casefold()))
+
+
+def _album_file_snapshot(folder: Path) -> tuple:
+    """Snapshot file changes and actual embedded metadata for every audio track."""
     snapshot = []
+    audio_extensions = {".mp3", ".m4a", ".flac"}
     for path in sorted(folder.rglob("*")):
         if path.is_file():
             stat = path.stat()
-            snapshot.append(
-                (str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-            )
+            entry = [
+                str(path.resolve()),
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+            ]
+            if path.suffix.casefold() in audio_extensions:
+                try:
+                    entry.append(_track_tag_snapshot(path))
+                except Exception as error:
+                    # A file may be temporarily unreadable while Lidarr is writing it.
+                    # Its filesystem signature still participates in the quiet check.
+                    entry.append(
+                        ("metadata-read-error", type(error).__name__, str(error))
+                    )
+            snapshot.append(tuple(entry))
     if not snapshot:
         raise ValueError(f"No files were found in the imported album folder: {folder}")
     return tuple(snapshot)
-
 
 def _wait_for_album_quiet_period(
     paths: list[Path],
@@ -91,11 +144,11 @@ def _wait_for_album_quiet_period(
     output_fn=print,
     cancel_event=None,
 ) -> None:
-    """Wait until every album file has remained unchanged for the quiet period."""
+    """Wait until album files and embedded track tags stop changing."""
     if start_delay < 0 or quiet_seconds <= 0 or poll_interval <= 0 or timeout <= 0:
         raise ValueError("Lidarr quiet-period timing values must be positive (delay may be zero).")
     deadline = monotonic() + timeout
-    output_fn("Waiting for the imported album files to settle before processing...")
+    output_fn("Checking embedded track metadata and album files for changes...")
     sleep(min(start_delay, max(0.0, deadline - monotonic())))
     folder = album_folder or paths[0].parent
     previous_snapshot = None
@@ -109,21 +162,21 @@ def _wait_for_album_quiet_period(
             previous_snapshot = snapshot
             quiet_since = now
             output_fn(
-                f"Monitoring all album files for changes; processing will begin after "
+                f"Monitoring every track’s embedded metadata and album files; processing will begin after "
                 f"{quiet_seconds:g} uninterrupted seconds."
             )
         elif snapshot != previous_snapshot:
             previous_snapshot = snapshot
             quiet_since = now
             output_fn(
-                "Album files changed; restarting the "
+                "Track metadata or album files changed; restarting the "
                 f"{quiet_seconds:g}-second quiet period."
             )
         elif quiet_since is not None and now - quiet_since >= quiet_seconds:
             final_snapshot = _album_file_snapshot(folder)
             if final_snapshot == previous_snapshot:
                 output_fn(
-                    f"No album files changed for {quiet_seconds:g} seconds; "
+                    f"No track metadata or album files changed for {quiet_seconds:g} seconds; 
                     "Nova Tag processing may begin."
                 )
                 return
