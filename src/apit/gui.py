@@ -723,6 +723,12 @@ def main(*, wake_on_start: bool = False) -> None:
                 cancel_event = threading.Event()
                 active_lidarr_cancel["event"] = cancel_event
                 events.put(("lidarr_import_started", imported_album))
+                monitor = lidarr_monitor_runtime.get("monitor")
+                skip_quiet_period = (
+                    monitor.is_import_ready(imported_album)
+                    if monitor is not None
+                    else False
+                )
                 try:
                     result = process_imported_album(
                         imported_album.track_paths,
@@ -731,8 +737,13 @@ def main(*, wake_on_start: bool = False) -> None:
                         output_fn=lambda line: events.put(("lidarr_import_log", line)),
                         progress_fn=lambda line: events.put(("lidarr_import_progress", line)),
                         cancel_event=cancel_event,
+                        skip_quiet_period=skip_quiet_period,
+                        ready_callback=(
+                            lambda: monitor.mark_import_ready(imported_album)
+                            if monitor is not None
+                            else None
+                        ),
                     )
-                    monitor = lidarr_monitor_runtime.get("monitor")
                     if monitor is not None:
                         # A processing failure is terminal for this import event.
                         # Releasing it for the next history poll caused an endless
