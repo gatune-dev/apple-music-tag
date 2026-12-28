@@ -113,7 +113,9 @@ def _musicbrainz_ids_present(path: Path) -> bool:
     return bool(album_ids and track_ids)
 
 
-def _missing_musicbrainz_tracks(paths: list[Path] | tuple[Path, ...]) -> tuple[Path, ...]:
+def _missing_musicbrainz_tracks(
+    paths: list[Path] | tuple[Path, ...],
+) -> tuple[Path, ...]:
     """Return tracks lacking either a MusicBrainz album/release ID or track ID."""
     missing = []
     for path in paths:
@@ -145,7 +147,9 @@ def _wait_for_musicbrainz_tags(
     last_report_at = None
     while True:
         if cancel_event is not None and cancel_event.is_set():
-            raise InterruptedError("Album processing was cancelled during MusicBrainz readiness checking.")
+            raise InterruptedError(
+                "Album processing was cancelled during MusicBrainz readiness checking."
+            )
         missing = _missing_musicbrainz_tracks(paths)
         if not missing:
             output_fn("MusicBrainz album/release and track IDs are present on every imported track.")
@@ -160,7 +164,11 @@ def _wait_for_musicbrainz_tags(
                 "No album files were changed."
             )
         report = tuple(path.name for path in missing)
-        if report != last_report or last_report_at is None or now - last_report_at >= 10:
+        if (
+            report != last_report
+            or last_report_at is None
+            or now - last_report_at >= 10
+        ):
             output_fn(
                 f"Waiting for MusicBrainz IDs on {len(missing)} track(s) "
                 f"(readiness timeout in {remaining:.0f}s): " + ", ".join(report)
