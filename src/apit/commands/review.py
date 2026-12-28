@@ -1250,16 +1250,16 @@ def review_album(
     # MusicBrainz identities take precedence when available; on service failure,
     # existing values remain intact and incomplete featured credits block writes.
     try:
-        _preserve_existing_artist_metadata(songs, local_album.audio_files)
-        enrich_songs_with_musicbrainz(songs, local_album.audio_files)
-        _validate_artist_credits(songs, local_album.audio_files)
+        _preserve_existing_artist_metadata(matched_songs, local_album.audio_files)
+        enrich_songs_with_musicbrainz(matched_songs, local_album.audio_files)
+        _validate_artist_credits(matched_songs, local_album.audio_files)
     except Exception as error:
         output_fn(
             f"Artist metadata safety check failed: {error}. No files were changed."
         )
         return None, CommandResult.FAIL
     _raise_if_cancelled(cancel_event)
-    _apply_artist_tag_policy(songs, output_fn, local_album.audio_files)
+    _apply_artist_tag_policy(matched_songs, output_fn, local_album.audio_files)
 
     # FFmpeg writes each FLAC beside its source with an M4A extension. Plan the
     # final paths now so filename collisions are found before conversion deletes
