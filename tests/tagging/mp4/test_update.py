@@ -574,10 +574,11 @@ def test_real_m4a_roundtrip_is_readable_by_ffprobe(test_song: Song, tmp_path):
     tags = json.loads(probe.stdout)["format"]["tags"]
     artist = str(tags.get("artist", "")).casefold()
     genre = str(tags.get("genre", "")).casefold()
-    # FFmpeg exposes only the first data child for Navidrome's multi-value atom
-    # representation; the independent atom reader above verifies every value.
-    assert artist == "lead artist"
-    assert genre == "drum and bass"
+    # FFmpeg/FFprobe versions differ in how they present multi-value atoms:
+    # some expose the first value, others join every value with semicolons.
+    # The independent atom reader above verifies the complete ordered values.
+    assert artist in {"lead artist", "lead artist;guest artist"}
+    assert genre in {"drum and bass", "drum and bass;electronic"}
     assert tags.get("date") == "2019"
 
 
