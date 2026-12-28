@@ -490,7 +490,7 @@ def test_quiet_timer_restarts_when_embedded_track_tags_change(
 
 
 
-def test_album_musicbrainz_status_accepts_any_musicbrainz_field(monkeypatch, tmp_path):
+def test_album_musicbrainz_status_requires_a_tag_in_every_track(monkeypatch, tmp_path):
     from types import SimpleNamespace
     import sys
 
@@ -499,7 +499,9 @@ def test_album_musicbrainz_status_accepts_any_musicbrainz_field(monkeypatch, tmp
     first.touch()
     second.touch()
     audio = {
-        str(first): SimpleNamespace(tags={"TITLE": ["One"], "MUSICBRAINZ_TRACKID": ["id-1"]}),
+        str(first): SimpleNamespace(
+            tags={"TITLE": ["One"], "MUSICBRAINZ_TRACKID": ["id-1"]}
+        ),
         str(second): SimpleNamespace(tags={"TITLE": ["Two"]}),
     }
     monkeypatch.setitem(
@@ -507,10 +509,64 @@ def test_album_musicbrainz_status_accepts_any_musicbrainz_field(monkeypatch, tmp
         SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
     )
 
-    found, unreadable = lidarr_integration._album_musicbrainz_tag_status([first, second])
+    missing, unreadable = lidarr_integration._album_musicbrainz_tag_status(
+        [first, second]
+    )
 
-    assert found is True
+    assert missing == ("02.flac",)
     assert unreadable == ()
+
+
+def test_album_musicbrainz_status_accepts_different_musicbrainz_fields_per_track(
+    monkeypatch, tmp_path
+):
+    from types import SimpleNamespace
+    import sys
+
+    first = tmp_path / "01.flac"
+    second = tmp_path / "02.flac"
+    first.touch()
+    second.touch()
+    audio = {
+        str(first): SimpleNamespace(tags={"MUSICBRAINZ_TRACKID": ["id-1"]}),
+        str(second): SimpleNamespace(tags={"MUSICBRAINZ_ALBUMID": ["id-2"]}),
+    }
+    monkeypatch.setitem(
+        sys.modules, "mutagen",
+        SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
+    )
+
+    missing, unreadable = lidarr_integration._album_musicbrainz_tag_status(
+        [first, second]
+    )
+
+    assert missing == ()
+    assert unreadable == ()
+
+
+def test_album_musicbrainz_status_reports_unreadable_tracks(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import sys
+
+    readable = tmp_path / "01.flac"
+    unreadable = tmp_path / "02.flac"
+    readable.touch()
+    unreadable.touch()
+    audio = {
+        str(readable): SimpleNamespace(tags={"MUSICBRAINZ_ARTISTID": ["id-1"]}),
+        str(unreadable): None,
+    }
+    monkeypatch.setitem(
+        sys.modules, "mutagen",
+        SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
+    )
+
+    missing, unreadable_names = lidarr_integration._album_musicbrainz_tag_status(
+        [readable, unreadable]
+    )
+
+    assert missing == ()
+    assert unreadable_names == ("02.flac",)
 
 
 def test_album_musicbrainz_status_reports_no_tags_without_requiring_any_fields(
@@ -529,13 +585,13 @@ def test_album_musicbrainz_status_reports_no_tags_without_requiring_any_fields(
         SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
     )
 
-    found, unreadable = lidarr_integration._album_musicbrainz_tag_status(tracks)
+    missing, unreadable = lidarr_integration._album_musicbrainz_tag_status(tracks)
 
-    assert found is False
+    assert missing == ("01.flac", "02.flac")
     assert unreadable == ()
 
 
-def test_process_imported_album_cancels_when_user_declines_missing_musicbrainz(
+def test_process_imported_album_cancels_when_some_tracks_lack_musicbrainz(
     monkeypatch, tmp_path
 ):
     track = tmp_path / "01.flac"
@@ -545,7 +601,8 @@ def test_process_imported_album_cancels_when_user_declines_missing_musicbrainz(
         lidarr_integration, "_wait_for_album_quiet_period", lambda *args, **kwargs: None
     )
     monkeypatch.setattr(
-        lidarr_integration, "_album_musicbrainz_tag_status", lambda paths: (False, ())
+        lidarr_integration, "_album_musicbrainz_tag_status",
+        lambda paths: (("02.flac",), ()),
     )
     monkeypatch.setattr(
         lidarr_integration, "review_album",
@@ -560,7 +617,7 @@ def test_process_imported_album_cancels_when_user_declines_missing_musicbrainz(
             confirm_missing_musicbrainz_fn=lambda message: False,
         )
     except InterruptedError as error:
-        assert "no MusicBrainz tags" in str(error)
+        assert "some tracks" in str(error)
     else:
         raise AssertionError("Expected declining the prompt to cancel processing")
     assert reviewed == []
@@ -572,11 +629,46 @@ def test_process_imported_album_continues_when_user_accepts_missing_musicbrainz(
     track = tmp_path / "01.flac"
     track.touch()
     prompts = []
+    logs = []
     monkeypatch.setattr(
         lidarr_integration, "_wait_for_album_quiet_period", lambda *args, **kwargs: None
     )
     monkeypatch.setattr(
-        lidarr_integration, "_album_musicbrainz_tag_status", lambda paths: (False, ())
+        lidarr_integration, "_album_musicbrainz_tag_status",
+        lambda paths: (("02.flac",), ()),
+    )
+    monkeypatch.setattr(
+        lidarr_integration, "review_album",
+        lambda folder, **kwargs: (None, CommandResult.SUCCESS),
+    )
+
+    result = lidarr_integration.process_imported_album(
+        [track],
+        interactive=True,
+        output_fn=logs.append,
+        confirm_missing_musicbrainz_fn=lambda message: (
+            prompts.append(message) or True
+        ),
+    )
+
+    assert result is CommandResult.SUCCESS
+    assert len(prompts) == 1
+    assert "02.flac" in prompts[0]
+    assert any("02.flac" in line for line in logs)
+
+
+def test_process_imported_album_skips_prompt_when_all_tracks_have_musicbrainz(
+    monkeypatch, tmp_path
+):
+    track = tmp_path / "01.flac"
+    track.touch()
+    prompts = []
+    monkeypatch.setattr(
+        lidarr_integration, "_wait_for_album_quiet_period", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        lidarr_integration, "_album_musicbrainz_tag_status",
+        lambda paths: ((), ()),
     )
     monkeypatch.setattr(
         lidarr_integration, "review_album",
@@ -593,5 +685,4 @@ def test_process_imported_album_continues_when_user_accepts_missing_musicbrainz(
     )
 
     assert result is CommandResult.SUCCESS
-    assert len(prompts) == 1
-    assert "MusicBrainz tags haven't been found" in prompts[0]
+    assert prompts == []
