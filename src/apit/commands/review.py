@@ -936,7 +936,7 @@ def _run_cancellable(operation: Callable[[], object], cancel_event=None):
         _raise_if_cancelled(cancel_event)
     _raise_if_cancelled(cancel_event)
     error = outcome.get("error")
-    if error is not None:
+    if isinstance(error, BaseException):
         raise error
     return outcome.get("value")
 
