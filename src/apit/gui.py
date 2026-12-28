@@ -755,6 +755,15 @@ def main(*, wake_on_start: bool = False) -> None:
     if lidarr_pending_imports:
         lidarr_queue_consent["prompt_pending"] = True
 
+    def save_pending_lidarr_queue() -> None:
+        try:
+            lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
+        except OSError as error:
+            events.put((
+                "lidarr_import_log",
+                f"WARNING: Could not persist the deferred Lidarr queue: {error}",
+            ))
+
     def refresh_pending_lidarr_view() -> None:
         pending_lidarr_list.delete(0, "end")
         pending = order_imports_fifo(tuple(lidarr_pending_imports.values()))
@@ -890,7 +899,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 imported_album = lidarr_pending_imports.pop(folder_key, None)
                 if imported_album is None:
                     continue
-                lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
+                save_pending_lidarr_queue()
                 events.put(("lidarr_pending_updated",))
                 lidarr_active_folders.add(folder_key)
                 cancel_event = threading.Event()
@@ -927,7 +936,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     monitor = lidarr_monitor_runtime.get("monitor")
                     lidarr_cancelled_event_ids.update(imported_album.event_ids)
                     lidarr_pending_imports[folder_key] = imported_album
-                    lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
+                    save_pending_lidarr_queue()
                     lidarr_queue_consent["granted"] = False
                     if monitor is not None:
                         monitor.retry_import(imported_album)
@@ -1008,7 +1017,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 )
                 added = True
         if added:
-            lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
+            save_pending_lidarr_queue()
             refresh_pending_lidarr_view()
         if added and not lidarr_queue_consent["granted"] and not lidarr_queue_consent["prompt_pending"]:
             lidarr_queue_consent["prompt_pending"] = True
