@@ -78,25 +78,6 @@ def _album_file_snapshot(folder: Path) -> tuple[tuple[str, int, int, int], ...]:
     return tuple(snapshot)
 
 
-def _musicbrainz_tag_status(paths: list[Path]) -> tuple[bool, list[str]]:
-    """Require MusicBrainz album and track identifiers on every imported audio file."""
-    from mutagen import File as MutagenFile
-
-    missing = []
-    for path in paths:
-        audio = MutagenFile(path)
-        tags = audio.tags if audio is not None else None
-        keys = {str(key).casefold().replace("_", " ").replace("-", " ") for key in (tags or {})}
-        has_album_id = any(
-            "musicbrainz album id" in key or "musicbrainz release id" in key
-            for key in keys
-        )
-        has_track_id = any("musicbrainz track id" in key for key in keys)
-        if not (has_album_id and has_track_id):
-            missing.append(path.name)
-    return not missing, missing
-
-
 def _wait_for_album_quiet_period(
     paths: list[Path],
     *,
@@ -158,7 +139,7 @@ def _wait_for_album_quiet_period(
     )
 
 def _settle_settings(environment: dict[str, str]) -> tuple[float, float, float, float]:
-    """Keep MusicBrainz tag verification and the 3-second quiet period fixed."""
+    """Keep the album-wide 3-second quiet period fixed."""
     try:
         timeout = float(
             environment.get(
@@ -239,7 +220,7 @@ def process_imported_album(
 
 
 def main(environment: dict[str, str] | None = None) -> int:
-    """Run after Lidarr's album import, waiting for MusicBrainz tags and a quiet period."""
+    """Run after Lidarr's album import, waiting for the album-wide quiet period."""
     source_environment = os.environ if environment is None else environment
     environment = _normalise_environment(source_environment)
     event = environment.get("lidarr_eventtype", "").casefold()
