@@ -138,7 +138,7 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
     assert result == 3
 
 
-def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, tmp_path):
+def test_album_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, tmp_path):
     track = tmp_path / "01 - One.m4a"
     artwork = tmp_path / "cover.jpg"
     track.touch()
@@ -157,12 +157,6 @@ def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, 
         "_album_file_snapshot",
         lambda folder: next(snapshots),
     )
-    monkeypatch.setattr(
-        lidarr_integration,
-        "_musicbrainz_tag_status",
-        lambda paths: (True, []),
-    )
-
     def fake_sleep(seconds):
         clock[0] += seconds
 
@@ -269,7 +263,7 @@ def test_quiet_gate_uses_file_stability_only(monkeypatch, tmp_path):
     tracks = [tmp_path / "01.flac", tmp_path / "02.flac"]
     for path in tracks:
         path.write_bytes(b"not tagged")
-    snapshots = iter([(("one", 1), ("two", 1))] * 4)
+    snapshots = iter([(("one", 1), ("two", 1))] * 5)
     monkeypatch.setattr(lidarr_integration, "_album_file_snapshot", lambda folder: next(snapshots))
     clock = [0.0]
     lidarr_integration._wait_for_album_quiet_period(
