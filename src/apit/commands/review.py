@@ -413,22 +413,17 @@ def _apply_artist_tag_policy(
         if apple_artist and _composite_artist_credit_matches_subset(song.artist, artists):
             # Every contributor is written individually in both ARTIST and
             # ARTISTS. The display credit may legitimately omit featured names.
-            duplicate_names = [
-                name for name in artists
-                if sum(_compact_artist_credit(other) == _compact_artist_credit(name)
-                       for other in artists) > 1
-            ]
-            if duplicate_names:
-                occurrences = sum(
-                    1 for name in duplicate_names
-                    if _compact_artist_credit(name) in apple_artist
+            for name in artists:
+                compact_name = _compact_artist_credit(name)
+                identity_count = sum(
+                    _compact_artist_credit(other) == compact_name for other in artists
                 )
-                if occurrences < len(duplicate_names):
+                if identity_count > 1 and apple_artist.count(compact_name) < identity_count:
                     raise ValueError(
                         f"{track_label} has distinct artist identities sharing "
-                        f"the same credited name {duplicate_names[0]!r}, but its "
-                        "ARTIST display credit cannot distinguish them. Review "
-                        "the credits before writing; existing files are unchanged."
+                        f"the same credited name {name!r}, but its ARTIST display "
+                        "credit cannot distinguish them. Review the credits before "
+                        "writing; existing files are unchanged."
                     )
             song.artist_values = artists
             updated += 1
