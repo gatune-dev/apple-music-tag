@@ -4,11 +4,11 @@
 
 - Fixed the Home-screen startup regression in commit `4a217c8`: the deferred Resume button is now configured only after its widget is created.
 - Added a dedicated, versioned pending-queue store at `lidarr-pending-queue.json` in the application data directory. Writes use a temporary file, flush/fsync and atomic replacement; malformed or unsupported records are ignored safely.
-- Deferred albums are restored in FIFO order on startup and remain idle pending explicit user consent. New discoveries and merged event IDs are persisted; a job is removed from the deferred store only when it leaves the pending queue for active processing. Cancellation puts it back into durable storage.
+- Deferred albums are restored in FIFO order on startup and remain idle pending explicit user consent. New discoveries and merged event IDs are persisted; a job is removed from the deferred store only when it leaves the pending queue for active processing. Cancellation puts it back into durable storage. Persistence errors are surfaced in the GUI diagnostics.
 - The persisted queue is independent of Lidarr's polling cursor/event deduplication state. This prevents a user-deferred album from depending solely on the next history poll to reappear.
 - Restyled the Home-screen pending panel, label frame, status text, list selection and Resume button to use Nova Tag's dark theme.
 - Added focused tests for queue round-trip/FIFO ordering, clearing completed pending state, corrupt-file handling and invalid-record tolerance.
-- This implementation batch is committed on `feature/lidarr-integration` (latest commit `7118d0e`). The previous local validation result remains **440 passed, 10 skipped**; the new queue persistence/theme changes have not yet been run locally. No GitHub Actions workflow was triggered.
+- This implementation batch is committed on `feature/lidarr-integration` (latest commit `aee1663`). The previous local validation result remains **440 passed, 10 skipped**; the new queue persistence/theme changes have not yet been run locally. No GitHub Actions workflow was triggered.
 
 
 **Project:** Nova Tag  
