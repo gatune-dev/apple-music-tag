@@ -98,6 +98,7 @@ def convert_flac_to_alac(
     *,
     ffmpeg: str | None = None,
     ffprobe: str | None = None,
+    cancel_event=None,
 ) -> list[ConversionResult]:
     """Convert FLAC files to ALAC M4A, preserving and validating embedded cover art.
 
@@ -134,6 +135,10 @@ def convert_flac_to_alac(
 
     results: list[ConversionResult] = []
     for source, destination in zip(sources, destinations, strict=True):
+        if cancel_event is not None and cancel_event.is_set():
+            for result in results:
+                result.output.unlink(missing_ok=True)
+            raise InterruptedError("FLAC conversion was cancelled; original FLAC files were retained.")
         # Inspect the source first so we can explicitly map attached cover art.
         # Executable paths are resolved explicitly; arguments are passed without a shell.
         source_probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
@@ -199,6 +204,10 @@ def convert_flac_to_alac(
                 capture_output=True,
                 text=True,
             )
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError(
+                    "FLAC conversion was cancelled; original FLAC files were retained."
+                )
             # FFmpeg's MP4 muxer drops these custom Vorbis comments, so preserve
             # and validate them explicitly before the FLAC source can be deleted.
             _preserve_original_release_tags(source, temporary_path)
@@ -263,6 +272,12 @@ def convert_flac_to_alac(
 
     # Album-wide safety gate: do not remove any source until every output has
     # passed validation and has been moved into its final destination.
+    if cancel_event is not None and cancel_event.is_set():
+        for result in results:
+            result.output.unlink(missing_ok=True)
+        raise InterruptedError(
+            "FLAC conversion was cancelled; original FLAC files were retained."
+        )
     for source in sources:
         source.unlink()
 
