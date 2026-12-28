@@ -61,7 +61,7 @@ def _musicbrainz_field_name(value: object) -> str:
     for prefix in ("----:com.apple.itunes:", "txxx:"):
         if name.startswith(prefix):
             name = name[len(prefix):]
-    return " ".join(name.replace("_", " ").replace("-", " ").split())
+    return "".join(character for character in name if character.isalnum())
 
 
 def _tag_text_values(value: object) -> tuple[str, ...]:
@@ -105,9 +105,9 @@ def _musicbrainz_ids_present(path: Path) -> bool:
         if description:
             field = _musicbrainz_field_name(description)
         values = _tag_text_values(value)
-        if field in {"musicbrainz album id", "musicbrainz release id"}:
+        if field in {"musicbrainzalbumid", "musicbrainzreleaseid"}:
             album_ids.extend(values)
-        elif field in {"musicbrainz track id", "musicbrainz release track id"}:
+        elif field in {"musicbrainztrackid", "musicbrainzreleasetrackid"}:
             track_ids.extend(values)
 
     return bool(album_ids and track_ids)
@@ -371,6 +371,12 @@ def main(environment: dict[str, str] | None = None) -> int:
         folder = _album_folder_from_event(environment)
         start_delay, stable_seconds, poll_interval, timeout = _settle_settings(
             environment
+        )
+        _wait_for_musicbrainz_tags(
+            tracks,
+            timeout=DEFAULT_MUSICBRAINZ_TAG_TIMEOUT_SECONDS,
+            poll_interval=poll_interval,
+            output_fn=print,
         )
         _wait_for_album_quiet_period(
             tracks,
