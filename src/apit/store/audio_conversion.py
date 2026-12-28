@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from apit.process import run_hidden
+from apit.process import run_hidden, run_hidden_cancellable
 import tempfile
 from typing import Any, NoReturn
 
@@ -198,12 +198,21 @@ def convert_flac_to_alac(
                 # FLAC cover art is already an image stream; copy it without re-encoding.
                 command.extend(["-c:v", "copy", "-disposition:v:0", "attached_pic"])
             command.extend(["-movflags", "+faststart", str(temporary_path)])
-            run_hidden(  # noqa: S603 - trusted FFmpeg executable and argument list.
-                command,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            if cancel_event is None:
+                run_hidden(  # noqa: S603 - trusted FFmpeg executable and argument list.
+                    command,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            else:
+                run_hidden_cancellable(  # noqa: S603 - trusted FFmpeg executable and argument list.
+                    command,
+                    cancel_event=cancel_event,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError(
                     "FLAC conversion was cancelled; original FLAC files were retained."
