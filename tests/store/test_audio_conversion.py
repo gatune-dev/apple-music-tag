@@ -189,12 +189,15 @@ def test_all_originals_are_retained_if_any_track_fails_validation(
         return SimpleNamespace(stdout=json.dumps(data))
 
     monkeypatch.setattr("apit.store.audio_conversion.subprocess.run", fake_run)
-    with pytest.raises(RuntimeError, match="did not validate as ALAC"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"FLAC track 02 - Bad\.flac failed conversion or validation.*did not validate as ALAC",
+    ):
         convert_flac_to_alac([first, second], ffmpeg="ffmpeg", ffprobe="ffprobe")
 
     assert first.exists()
     assert second.exists()
-    assert first.with_suffix(".m4a").exists()
+    assert not first.with_suffix(".m4a").exists()
     assert not second.with_suffix(".m4a").exists()
 
 
