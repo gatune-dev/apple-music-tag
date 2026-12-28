@@ -291,3 +291,15 @@ Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecess
 - The GUI source syntax compilation had also passed in the preceding user run.
 - Next acceptance step: launch `Start_Nova_Tag.bat` and confirm the GUI opens without a traceback. After that, manually process the current Avicii staging/test album as planned. Do not start the next Lidarr-triggered automatic album test until the manual album run is reviewed.
 - No GitHub Actions workflow was triggered.
+
+
+## First live GUI album acceptance passed (2026-12-28)
+
+- User launched `Start_Nova_Tag.bat`; the GUI ran a complete manual album-processing job for `Sustance — Perceived Connections` (12 tracks) from `E:\\Navidrome\\Music Control\\Sustance\\2023 - Perceived Connections`.
+- Apple Music edition matching selected the USA 2023 edition with a 100.0/100 score; all 12 track titles/positions and comparable durations matched.
+- All 12 FLAC tracks converted to ALAC M4A. Conversion outputs passed validation; the application then deleted the original FLAC files, as recorded in the run log.
+- Metadata was applied to temporary copies, verified, and published. The application reported successful verification of metadata, artist tags, explicitness and embedded artwork on all 12 M4A tracks. Album finalization completed and filenames were updated.
+- MusicBrainz returned fewer individual artists for track 3 than the existing metadata; the richer existing artist list was retained. The Nova Tag artist policy expanded structured artist credits on six tracks.
+- Apple Music static artwork was retrieved successfully using the 10,000px request after the 100,000px request returned HTTP 400. No animated artwork was available for this edition; static embedded artwork remained.
+- User-visible run ended with `Album processing completed successfully`; manual log was copied to clipboard.
+- Remaining acceptance: user review of the resulting album, then a separate genuine Lidarr-triggered import to verify the automatic wake/queue flow. No Actions run.
