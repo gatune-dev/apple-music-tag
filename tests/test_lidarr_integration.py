@@ -335,3 +335,60 @@ def test_process_imported_album_uses_file_stability_only(monkeypatch, tmp_path):
     assert result is CommandResult.SUCCESS
     assert calls[0] == ("quiet", (track,), 3.0)
     assert calls[1][0] == "review"
+
+
+def test_process_imported_album_marks_readiness_after_quiet_gate(monkeypatch, tmp_path):
+    track = tmp_path / "01 - One.flac"
+    track.write_bytes(b"audio")
+    calls = []
+
+    monkeypatch.setattr(
+        lidarr_integration,
+        "_wait_for_album_quiet_period",
+        lambda paths, **kwargs: calls.append("quiet"),
+    )
+    monkeypatch.setattr(
+        lidarr_integration,
+        "review_album",
+        lambda folder, **kwargs: (None, CommandResult.SUCCESS),
+    )
+
+    result = lidarr_integration.process_imported_album(
+        [track],
+        output_fn=lambda message: None,
+        ready_callback=lambda: calls.append("ready"),
+    )
+
+    assert result is CommandResult.SUCCESS
+    assert calls == ["quiet", "ready"]
+
+
+def test_process_imported_album_never_repeats_a_completed_quiet_gate(
+    monkeypatch, tmp_path
+):
+    track = tmp_path / "01 - One.flac"
+    track.write_bytes(b"audio")
+    output = []
+
+    def unexpected_quiet_wait(*args, **kwargs):
+        raise AssertionError("completed quiet gate must not run again")
+
+    monkeypatch.setattr(
+        lidarr_integration, "_wait_for_album_quiet_period", unexpected_quiet_wait
+    )
+    monkeypatch.setattr(
+        lidarr_integration,
+        "review_album",
+        lambda folder, **kwargs: (None, CommandResult.SUCCESS),
+    )
+
+    result = lidarr_integration.process_imported_album(
+        [track],
+        skip_quiet_period=True,
+        output_fn=output.append,
+    )
+
+    assert result is CommandResult.SUCCESS
+    assert any("will not be repeated" in line for line in output)
+
+
