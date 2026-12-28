@@ -97,7 +97,7 @@ def get_json(url: str, fetch: Callable[[], Mapping[str, Any]]) -> Mapping[str, A
                 and envelope.get("url") == url
                 and isinstance(envelope.get("payload"), Mapping)
             ):
-                logging.info("Using cached Apple Music catalogue response.")
+                logging.debug("Using cached Apple Music catalogue response.")
                 return envelope["payload"]
     except (OSError, json.JSONDecodeError):
         pass
