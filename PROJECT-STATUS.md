@@ -257,3 +257,11 @@ The public repository is licensed under the **MIT License**. Commercial and nonc
 
 Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecessary workflow runs and large artifact downloads, and do not rebuild the portable EXE during routine source development. Run focused tests locally and reserve the consolidated Windows build for final acceptance.
 
+
+
+## GUI startup syntax regression (2026-12-28)
+
+- Fixed a malformed line in `src/apit/gui.py` that concatenated the controls-frame creation, packing call, and Preview button creation, preventing Nova Tag from launching.
+- Added `tests/test_gui_syntax.py` to parse the GUI module as Python during the test suite, so a syntax error in this entry point is caught before release.
+- User-reported Windows launch failure is not considered resolved until the user pulls the fix and confirms the GUI opens.
+- Local Windows validation pending; no GitHub Actions workflow was triggered.
