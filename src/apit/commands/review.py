@@ -372,7 +372,11 @@ def _apply_artist_tag_policy(
     """Apply the user's preserve/expand/review rule without guessing at credits."""
     updated = 0
     for index, song in enumerate(songs):
-        source_name = f" ({files[index].name})" if files is not None and index < len(files) else ""
+        source_name = (
+            f" ({files[index].name})"
+            if files is not None and index < len(files)
+            else ""
+        )
         track_label = f"Track {song.track_number}{source_name}"
         song.artist_values = []
         # The structured-credit parser already deduplicates repeated identities.
