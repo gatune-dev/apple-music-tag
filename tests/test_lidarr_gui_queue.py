@@ -33,10 +33,8 @@ def test_manual_and_lidarr_album_jobs_share_one_serial_worker():
     source = GUI_SOURCE.read_text(encoding="utf-8")
 
     assert 'if running or lidarr_import_worker["active"]:' in source
-    assert (
-        'if running or lidarr_import_worker["active"] '
-        'or lidarr_pending_queue.empty():'
-    ) in source
+    assert 'not lidarr_queue_consent["granted"]' in source
+    assert 'or lidarr_pending_queue.empty()' in source
     assert "for imported_album in order_imports_fifo(imports):" in source
 
 
