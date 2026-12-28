@@ -34,7 +34,9 @@ def test_manual_and_lidarr_album_jobs_share_one_serial_worker():
 
     assert 'if running or lidarr_import_worker["active"]:' in source
     assert 'not lidarr_auto_approved_folders' in source
-    assert 'or lidarr_pending_queue.empty()' in source
+    assert "approved = order_approved_imports_fifo(" in source
+    assert "if not approved:" in source
+    assert "lidarr_auto_approved_folders.intersection_update(" in source
     assert "for imported_album in order_imports_fifo(imports):" in source
 
 
