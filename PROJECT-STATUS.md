@@ -7,7 +7,7 @@
 - If Nova Tag is already open when a new import arrives, the GUI asks whether to process that new album now or add it to the queue. Choosing No leaves it deferred.
 - The Resume action approves only the albums already in the deferred queue at the time it is pressed; it does not grant blanket consent for future imports.
 - Added testable consent-policy and approved-queue helpers, with regression tests for first-poll-only automatic approval and isolation of older deferred albums.
-- Source changes are committed on `feature/lidarr-integration` (consent implementation commits `13c38f4`, `c32e313`, `bd3d638`, `cdd1362`; regression tests `fc0106b`). The latest consent changes still require the user's local test run. No GitHub Actions workflow was triggered.
+- Source changes are committed on `feature/lidarr-integration` (consent implementation commits `13c38f4`, `c32e313`, `bd3d638`, `cdd1362`, `d19ab61`; regression tests `fc0106b`). The latest consent changes still require the user's local test run. No GitHub Actions workflow was triggered.
 
 ## Latest implementation — durable Lidarr queue and Home panel theme
 
