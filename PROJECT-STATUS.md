@@ -275,3 +275,11 @@ Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecess
 - Added a pytest session guard that turns any unexpected skipped test into a failing test-suite result and prints the skipped test IDs.
 - Reviewed the test tree for skip markers and skip calls; no intentional skip branches remain in the test suite. External Apple/iTunes integration checks now run as part of the default suite and will report network/API problems as failures rather than silently being excluded.
 - Local Windows validation is pending. Do not treat this change as verified until the user pulls it and receives a result of zero skipped tests. No GitHub Actions workflow was triggered.
+
+
+## Zero-skip test validation follow-up (2026-12-28)
+
+- User ran the standard Windows/Python 3.13 suite after the zero-skip changes: **459 passed, 1 failed, 0 skipped**. GUI `py_compile` also passed.
+- The sole failure was a stale FFprobe assertion in the real M4A round-trip test. The test assumed FFprobe always returns only the first value of a multi-value MP4 atom; the user's installed FFprobe correctly returned both values joined with semicolons. The independent atom-level assertions already verify the full ordered values.
+- Updated the FFprobe assertion to accept both documented output shapes (first value only or semicolon-joined values), retaining the strict atom-level verification of every artist and genre value. Commit: `b58d08f`.
+- Awaiting one rerun of the full local suite. No GitHub Actions workflow was triggered.
