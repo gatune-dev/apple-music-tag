@@ -320,7 +320,9 @@ def test_process_imported_album_uses_the_shared_review_engine(monkeypatch, tmp_p
 
 
 
-def test_flac_musicbrainz_keys_from_mp3tag_screenshot_are_recognised(monkeypatch, tmp_path):
+def test_flac_musicbrainz_keys_from_mp3tag_screenshot_are_recognised(
+    monkeypatch, tmp_path
+):
     track = tmp_path / "05 - Problematic.flac"
     track.touch()
 
@@ -334,13 +336,17 @@ def test_flac_musicbrainz_keys_from_mp3tag_screenshot_are_recognised(monkeypatch
             "MUSICBRAINZ_RELEASETRACKID": ["ede159e9-c26f-46b9-bcd6-264f2eb7340d"],
         }
 
-    monkeypatch.setattr(lidarr_integration, "MutagenFile", lambda path, easy=False: FakeAudio())
+    monkeypatch.setattr(
+        lidarr_integration, "MutagenFile", lambda path, easy=False: FakeAudio()
+    )
 
     assert lidarr_integration._musicbrainz_ids_present(track)
     assert lidarr_integration._missing_musicbrainz_tracks([track]) == ()
 
 
-def test_musicbrainz_id_detection_supports_mp4_freeform_and_id3_txxx(monkeypatch, tmp_path):
+def test_musicbrainz_id_detection_supports_mp4_freeform_and_id3_txxx(
+    monkeypatch, tmp_path
+):
     mp4 = tmp_path / "01 - MP4.m4a"
     mp3 = tmp_path / "02 - ID3.mp3"
     mp4.touch()
@@ -362,8 +368,12 @@ def test_musicbrainz_id_detection_supports_mp4_freeform_and_id3_txxx(monkeypatch
                 "----:com.apple.iTunes:MusicBrainz Track Id": [b"track-id"],
             })
         return FakeAudio({
-            "TXXX:MusicBrainz Album Id": FakeId3Text("MusicBrainz Album Id", ["album-id"]),
-            "TXXX:MusicBrainz Track Id": FakeId3Text("MusicBrainz Track Id", ["track-id"]),
+            "TXXX:MusicBrainz Album Id": FakeId3Text(
+                "MusicBrainz Album Id", ["album-id"]
+            ),
+            "TXXX:MusicBrainz Track Id": FakeId3Text(
+                "MusicBrainz Track Id", ["track-id"]
+            ),
         })
 
     monkeypatch.setattr(lidarr_integration, "MutagenFile", fake_file)
@@ -372,7 +382,9 @@ def test_musicbrainz_id_detection_supports_mp4_freeform_and_id3_txxx(monkeypatch
     assert lidarr_integration._musicbrainz_ids_present(mp3)
 
 
-def test_musicbrainz_gate_reports_exact_tracks_missing_required_ids(monkeypatch, tmp_path):
+def test_musicbrainz_gate_reports_exact_tracks_missing_required_ids(
+    monkeypatch, tmp_path
+):
     first = tmp_path / "01 - Tagged.flac"
     second = tmp_path / "02 - Missing.flac"
     first.touch()
@@ -401,7 +413,9 @@ def test_musicbrainz_gate_is_bounded_and_names_missing_tracks(monkeypatch, tmp_p
     track.touch()
     class FakeAudio:
         tags = {"ARTIST": ["Example"]}
-    monkeypatch.setattr(lidarr_integration, "MutagenFile", lambda path, easy=False: FakeAudio())
+    monkeypatch.setattr(
+        lidarr_integration, "MutagenFile", lambda path, easy=False: FakeAudio()
+    )
     clock = [0.0]
     messages = []
 
@@ -416,7 +430,9 @@ def test_musicbrainz_gate_is_bounded_and_names_missing_tracks(monkeypatch, tmp_p
     assert any("08 - Missing.flac" in message for message in messages)
 
 
-def test_imported_album_checks_musicbrainz_before_three_second_quiet_gate(monkeypatch, tmp_path):
+def test_imported_album_checks_musicbrainz_before_three_second_quiet_gate(
+    monkeypatch, tmp_path
+):
     track = tmp_path / "01 - One.flac"
     track.touch()
     calls = []
@@ -427,14 +443,18 @@ def test_imported_album_checks_musicbrainz_before_three_second_quiet_gate(monkey
     )
     monkeypatch.setattr(
         lidarr_integration, "_wait_for_album_quiet_period",
-        lambda paths, **kwargs: calls.append(("quiet", tuple(paths), kwargs["quiet_seconds"])),
+        lambda paths, **kwargs: calls.append(
+            ("quiet", tuple(paths), kwargs["quiet_seconds"])
+        ),
     )
     monkeypatch.setattr(
         lidarr_integration, "review_album",
         lambda folder, **kwargs: (None, CommandResult.SUCCESS),
     )
 
-    result = lidarr_integration.process_imported_album([track], output_fn=lambda line: None)
+    result = lidarr_integration.process_imported_album(
+        [track], output_fn=lambda line: None
+    )
 
     assert result is CommandResult.SUCCESS
     assert calls[0] == ("musicbrainz", (track,))
