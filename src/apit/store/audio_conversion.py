@@ -142,34 +142,30 @@ def convert_flac_to_alac(
         # Inspect the source first so we can explicitly map attached cover art.
         # Executable paths are resolved explicitly; arguments are passed without a shell.
         try:
-                source_probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
-                    [
-                        ffprobe_path,
-                        "-v",
-                        "error",
-                        "-show_entries",
-                        "stream=index,codec_type,codec_name,sample_rate,channels:stream_disposition=attached_pic",
-                        "-show_entries",
-                        "format=duration",
-                        "-of",
-                        "json",
-                        str(source),
-                    ],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-            except Exception as error:
-                raise RuntimeError(
-                    f"Could not inspect FLAC track {source.name}: {error}"
-                ) from error
+            source_probe = run_hidden(
+                [
+                    ffprobe_path,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=index,codec_type,codec_name,sample_rate,channels:stream_disposition=attached_pic",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "json",
+                    str(source),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
             source_metadata: dict[str, Any] = json.loads(source_probe.stdout)
             source_streams = source_metadata.get("streams", [])
             audio_streams = [
                 stream for stream in source_streams if stream.get("codec_type") == "audio"
             ]
             if not audio_streams:
-                raise RuntimeError(f"Could not inspect source audio stream: {source.name}")
+                raise RuntimeError("No audio stream was found.")
             source_stream = audio_streams[0]
             source_duration = float(source_metadata.get("format", {}).get("duration", 0))
             cover_streams = [
@@ -178,7 +174,6 @@ def convert_flac_to_alac(
                 if stream.get("codec_type") == "video"
                 and int(stream.get("disposition", {}).get("attached_pic", 0)) == 1
             ]
-    
         except Exception as error:
             for result in results:
                 result.output.unlink(missing_ok=True)
