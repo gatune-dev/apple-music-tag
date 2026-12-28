@@ -1047,6 +1047,7 @@ def main(*, wake_on_start: bool = False) -> None:
             append_lidarr_log(
                 "Nova Tag was launched by Lidarr for a new import; processing that new album automatically."
             )
+            refresh_pending_lidarr_view()
             start_lidarr_import_worker()
         elif new_folder_keys:
             lidarr_new_imports_waiting.update(new_folder_keys)
@@ -1357,6 +1358,7 @@ def main(*, wake_on_start: bool = False) -> None:
                         if answer:
                             lidarr_auto_approved_folders.update(new_keys)
                             status_value.set("New Lidarr album approved; starting processing.")
+                            refresh_pending_lidarr_view()
                             start_lidarr_import_worker()
                         else:
                             refresh_pending_lidarr_view()
