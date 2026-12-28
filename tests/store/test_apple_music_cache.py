@@ -6,7 +6,9 @@ import pytest
 from apit.store import apple_music_cache as cache
 
 
-def test_catalogue_cache_reuses_successful_response_for_exact_url(monkeypatch, tmp_path):
+def test_catalogue_cache_reuses_successful_response_for_exact_url(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(cache, "app_data_directory", lambda: tmp_path)
     monkeypatch.setattr(cache, "_maintenance_done", False)
     calls = []
@@ -23,7 +25,9 @@ def test_catalogue_cache_reuses_successful_response_for_exact_url(monkeypatch, t
     assert len(calls) == 1
 
 
-def test_catalogue_cache_does_not_reuse_response_for_different_url(monkeypatch, tmp_path):
+def test_catalogue_cache_does_not_reuse_response_for_different_url(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(cache, "app_data_directory", lambda: tmp_path)
     monkeypatch.setattr(cache, "_maintenance_done", False)
     first_url = "https://itunes.apple.com/search?term=First"
