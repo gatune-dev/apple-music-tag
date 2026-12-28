@@ -58,3 +58,14 @@ def test_manual_and_automatic_processing_expose_cancellation():
     assert 'elif event[0] == "cancelled":' in source
     assert "cancel_event=cancel_event" in source
     assert "cancel_event=manual_cancel_event" in source
+
+
+def test_cancelled_album_stays_pending_until_explicit_fifo_resume():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+
+    assert 'lidarr_pending_imports[folder_key] = imported_album' in source
+    assert 'lidarr_queue_consent["granted"] = False' in source
+    assert "def resume_lidarr_queue() -> None:" in source
+    assert "order_imports_fifo(" in source
+    assert "tuple(lidarr_pending_imports.values())" in source
+    assert "resume_lidarr_button.configure(command=resume_lidarr_queue)" in source
