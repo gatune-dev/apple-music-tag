@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-import shutil
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -9,6 +8,7 @@ import pytest
 
 from apit.store import audio_conversion
 from apit.store.audio_conversion import convert_flac_to_alac
+from apit.store.dependencies import resolve_executable
 
 
 def test_flac_conversion_preserves_cover_art_and_deletes_source_after_validation(
@@ -226,10 +226,11 @@ def test_duplicate_m4a_destinations_are_rejected_before_conversion(
 
 @pytest.mark.integration
 def test_real_flac_conversion_preserves_original_release_date_and_year(tmp_path):
-    ffmpeg = shutil.which("ffmpeg")
-    ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
-        pytest.skip("FFmpeg and FFprobe are required for this integration test")
+    ffmpeg = resolve_executable("ffmpeg")
+    ffprobe = resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, (
+        "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    )
 
     from mutagen.mp4 import MP4
 
