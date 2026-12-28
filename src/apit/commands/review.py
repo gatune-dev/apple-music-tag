@@ -345,7 +345,7 @@ def _compact_artist_credit(value: str) -> str:
     """Remove presentation joiners while retaining the artist-name characters."""
     import re
 
-    value = re.sub(r"\\b(?:feat(?:uring)?|ft)\\.?(?=\\s|$)", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"\b(?:feat(?:uring)?|ft)\.?(?=\s|$)", "", value, flags=re.IGNORECASE)
     return "".join(character for character in value.casefold() if character.isalnum())
 
 
