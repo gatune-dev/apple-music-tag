@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 from urllib.parse import urlsplit
 
 from mutagen.mp4 import MP4
@@ -910,6 +911,36 @@ def _rollback_staged_publish(
     return True
 
 
+def _run_cancellable(operation: Callable[[], object], cancel_event=None):
+    """Run a read-only blocking operation without freezing cancellation feedback."""
+    if cancel_event is None:
+        return operation()
+
+    completed = threading.Event()
+    outcome: dict[str, object] = {}
+
+    def run() -> None:
+        try:
+            outcome["value"] = operation()
+        except BaseException as error:
+            outcome["error"] = error
+        finally:
+            completed.set()
+
+    threading.Thread(
+        target=run,
+        name="NovaTagCancellableLookup",
+        daemon=True,
+    ).start()
+    while not completed.wait(0.1):
+        _raise_if_cancelled(cancel_event)
+    _raise_if_cancelled(cancel_event)
+    error = outcome.get("error")
+    if error is not None:
+        raise error
+    return outcome.get("value")
+
+
 def _raise_if_cancelled(cancel_event) -> None:
     if cancel_event is not None and cancel_event.is_set():
         raise InterruptedError("Album processing was cancelled. No further changes will be made.")
@@ -1057,7 +1088,10 @@ def review_album(
                 "This album is already finalized and its output files are unchanged."
             )
             return None, CommandResult.SUCCESS
-    local_album, ranked = discover_album_editions(folder, country=country, limit=limit)
+    local_album, ranked = _run_cancellable(
+        lambda: discover_album_editions(folder, country=country, limit=limit),
+        cancel_event,
+    )
     _raise_if_cancelled(cancel_event)
     output_fn(
         f"Local album: {local_album.artist or 'Unknown artist'} — {local_album.album}"
@@ -1080,7 +1114,10 @@ def review_album(
             output_fn("Review cancelled. No files were changed.")
             return None, CommandResult.SUCCESS
         try:
-            selected = lookup_album_candidate_url(choice, local_album, country)
+            selected = _run_cancellable(
+                lambda: lookup_album_candidate_url(choice, local_album, country),
+                cancel_event,
+            )
         except (ValueError, TypeError, ApitStoreConnectionError) as error:
             output_fn(f"Apple Music URL validation failed: {error}")
             return None, CommandResult.FAIL
@@ -1133,8 +1170,11 @@ def review_album(
                     return None, CommandResult.SUCCESS
                 if isinstance(choice, str):
                     try:
-                        selected = lookup_album_candidate_url(
-                            choice, local_album, country
+                        selected = _run_cancellable(
+                            lambda: lookup_album_candidate_url(
+                                choice, local_album, country
+                            ),
+                            cancel_event,
                         )
                     except (ValueError, TypeError, ApitStoreConnectionError) as error:
                         output_fn(f"Apple Music URL validation failed: {error}")
@@ -1191,7 +1231,11 @@ def review_album(
     _raise_if_cancelled(cancel_event)
     output_fn("Retrieving metadata for the selected edition...")
     try:
-        songs = to_songs(selected.candidate.url)
+        songs = _run_cancellable(
+            lambda: to_songs(selected.candidate.url), cancel_event
+        )
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(f"Metadata retrieval failed: {error}. No files were changed.")
         return None, CommandResult.FAIL
@@ -1234,7 +1278,11 @@ def review_album(
     _raise_if_cancelled(cancel_event)
     output_fn("Retrieving square artwork from the Apple/iTunes catalogue...")
     try:
-        artwork = to_artwork(songs, 100000)
+        artwork = _run_cancellable(
+            lambda: to_artwork(songs, 100000), cancel_event
+        )
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(f"Artwork retrieval failed: {error}. No files were changed.")
         return None, CommandResult.FAIL
@@ -1251,8 +1299,15 @@ def review_album(
     # existing values remain intact and incomplete featured credits block writes.
     try:
         _preserve_existing_artist_metadata(matched_songs, local_album.audio_files)
-        enrich_songs_with_musicbrainz(matched_songs, local_album.audio_files)
+        _run_cancellable(
+            lambda: enrich_songs_with_musicbrainz(
+                matched_songs, local_album.audio_files
+            ),
+            cancel_event,
+        )
         _validate_artist_credits(matched_songs, local_album.audio_files)
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(
             f"Artist metadata safety check failed: {error}. No files were changed."
