@@ -731,17 +731,61 @@ def test_artist_tag_policy_expands_single_lead_artist_from_structured_credits():
     assert songs[1].artist == "Example Artist"
 
 
-def test_artist_tag_policy_does_not_split_or_rewrite_composite_display_credit():
+def test_artist_tag_policy_expands_complete_composite_display_to_individual_values():
     songs = _sample_songs()
     songs[0].artist = "Artist A & Artist B"
     songs[0].artists = ["Artist A", "Artist B"]
 
     changed = review._apply_artist_tag_policy(songs, lambda _: None)
 
-    assert changed == 0
+    assert changed == 1
     assert songs[0].artist == "Artist A & Artist B"
-    assert songs[0].artist_values == []
+    assert songs[0].artist_values == ["Artist A", "Artist B"]
+    assert songs[0].artists == ["Artist A", "Artist B"]
 
+
+
+def test_artist_tag_policy_expands_partial_composite_and_includes_all_contributors():
+    songs = _sample_songs()
+    songs[0].artist = "Sustance & Visages"
+    songs[0].artists = ["Sustance", "Visages", "Phoebe Freya"]
+    songs[0].artist_ids = ["sustance-id", "visages-id", "phoebe-freya-id"]
+    songs[0].album.album_artist = "Sustance"
+    songs[0].album.album_artists = ["Sustance"]
+    output = []
+
+    changed = review._apply_artist_tag_policy(songs, output.append)
+
+    assert changed == 1
+    assert songs[0].artist_values == ["Sustance", "Visages", "Phoebe Freya"]
+    assert songs[0].artists == ["Sustance", "Visages", "Phoebe Freya"]
+    assert songs[0].artist_ids == ["sustance-id", "visages-id", "phoebe-freya-id"]
+    assert songs[0].album.album_artists == ["Sustance"]
+    assert any("expanded ARTIST credits" in line for line in output)
+
+
+def test_artist_tag_policy_does_not_split_ampersand_inside_an_artist_name():
+    songs = _sample_songs()
+    songs[0].artist = "Chase & Status feat. Suku"
+    songs[0].artists = ["Chase & Status", "Suku"]
+    songs[0].artist_ids = ["chase-status-id", "suku-id"]
+
+    changed = review._apply_artist_tag_policy(songs, lambda _: None)
+
+    assert changed == 1
+    assert songs[0].artist_values == ["Chase & Status", "Suku"]
+    assert songs[0].artists == ["Chase & Status", "Suku"]
+
+
+def test_artist_tag_policy_rejects_display_credit_not_matching_known_artist_names():
+    songs = _sample_songs()
+    songs[0].artist = "Sustance & Unknown Artist"
+    songs[0].artists = ["Sustance", "Visages", "Phoebe Freya"]
+
+    with pytest.raises(ValueError, match="cannot be confidently reconciled"):
+        review._apply_artist_tag_policy(songs, lambda _: None)
+
+    assert songs[0].artist_values == []
 
 def test_artist_tag_policy_rejects_ambiguous_partial_composite_credit():
     songs = _sample_songs()
@@ -763,10 +807,11 @@ def test_artist_tag_policy_preserves_same_name_distinct_identities_in_composite(
 
     changed = review._apply_artist_tag_policy(songs, lambda _: None)
 
-    assert changed == 0
+    assert changed == 1
     assert songs[0].artists == ["Twin Artist", "Twin Artist"]
     assert songs[0].artist_ids == ["mbid-one", "mbid-two"]
     assert songs[0].artist == "Twin Artist & Twin Artist"
+    assert songs[0].artist_values == ["Twin Artist", "Twin Artist"]
 
 
 def test_artist_tag_policy_rejects_ambiguous_same_name_lead_credit():
