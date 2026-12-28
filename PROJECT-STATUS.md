@@ -140,7 +140,7 @@ The remaining major product goal is a reliable, GUI-managed Lidarr workflow that
 - Only after these checks pass, run one real test album through Lidarr using a disposable/staged copy. Verify event handling, processing, GUI diagnostics, repeat-event behavior and safe failure/review outcomes.
 - Do not move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically.
 
-**Do not run an album automatically on launch. Always obtain explicit user approval for pending imports. Confirm the three-second quiet gate and cancellation behaviour before another real album acceptance run.**
+**Consent rule:** a fresh import that launches a closed Nova Tag instance via Lidarr is automatically processed. A fresh import arriving while Nova Tag is already open prompts **Process now / Add to queue**. Previously deferred or cancelled albums always require explicit resume consent. Confirm the three-second quiet gate and cancellation behaviour before another real album acceptance run.
 
 ## Development workflow — source first
 
