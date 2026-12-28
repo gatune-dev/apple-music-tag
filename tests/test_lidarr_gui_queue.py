@@ -83,3 +83,14 @@ def test_missing_musicbrainz_tags_require_explicit_gui_confirmation():
     assert 'confirm_missing_musicbrainz_fn=confirm_missing_musicbrainz' in source
     assert 'events.put(("confirm_missing_musicbrainz", message, ready, result))' in source
     assert 'elif event[0] == "confirm_missing_musicbrainz":' in source
+
+
+
+def test_cancelled_lidarr_import_exposes_explicit_resume_control():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+    start = source.index('elif event[0] == "lidarr_import_cancelled":')
+    end = source.index('elif event[0] == "cancelled":', start)
+    handler = source[start:end]
+
+    assert 'resume_lidarr_button.configure(state="normal")' in handler
+    assert "use Resume queued Lidarr albums when you are ready" in handler
