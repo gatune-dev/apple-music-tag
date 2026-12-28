@@ -397,8 +397,7 @@ def main(*, wake_on_start: bool = False) -> None:
             status_value.set("Could not copy the log. See the log for details.")
             append_log(f"Clipboard copy failed: {error}")
 
-    controls = ttk.Frame(frame)
-    controls.pack(fill="x", pady=(10, 0))
+    controls = ttk.Frame(frame)    controls.pack(fill="x", pady=(10, 0))
     preview_button = ttk.Button(controls, text="Preview only")
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
@@ -512,6 +511,8 @@ def main(*, wake_on_start: bool = False) -> None:
                 imported_album.track_paths[0].parent.resolve()
             ).casefold()
             lidarr_pending_queue.put(folder_key)
+        lidarr_auto_approved_folders.clear()
+        lidarr_new_imports_waiting.clear()
         lidarr_queue_consent["granted"] = True
         refresh_pending_lidarr_view()
         start_lidarr_import_worker()
@@ -740,7 +741,13 @@ def main(*, wake_on_start: bool = False) -> None:
     lidarr_pending_store = LidarrPendingQueueStore()
     lidarr_active_folders: set[str] = set()
     lidarr_import_worker = {"active": False}
+    # "granted" means the user explicitly chose Resume for the entire deferred
+    # queue. Fresh imports have separate, per-album consent so they can never
+    # accidentally release older deferred jobs.
     lidarr_queue_consent = {"granted": False, "prompt_pending": False}
+    lidarr_auto_approved_folders: set[str] = set()
+    lidarr_new_imports_waiting: set[str] = set()
+    lidarr_wake_startup_pending = bool(wake_on_start)
     lidarr_cancelled_event_ids: set[int] = set()
     active_lidarr_cancel = {"event": None}
 
@@ -797,8 +804,7 @@ def main(*, wake_on_start: bool = False) -> None:
             state="normal" if can_resume else "disabled"
         )
 
-    def start_lidarr_monitor(connection) -> None:
-        current = lidarr_monitor_runtime.get("monitor")
+    def start_lidarr_monitor(connection) -> None:        current = lidarr_monitor_runtime.get("monitor")
         if current is not None and current.connection == connection:
             return
         old_stop = lidarr_monitor_runtime.get("stop")
@@ -821,10 +827,12 @@ def main(*, wake_on_start: bool = False) -> None:
         )
 
         def monitor_worker() -> None:
+            first_poll = True
             last_error = None
             last_log_error = None
             known_log_lines: set[str] = set()
             first_log_poll = True
+            first_poll = True
             while not stop_event.is_set():
                 try:
                     result = monitor.poll()
@@ -838,7 +846,10 @@ def main(*, wake_on_start: bool = False) -> None:
                         events.put(("lidarr_monitor_recovered",))
                     last_error = None
                     if result.imports:
-                        events.put(("lidarr_imports", result.imports))
+                        events.put(("lidarr_imports", result.imports, first_poll))
+                    if first_poll:
+                        events.put(("lidarr_initial_poll_complete",))
+                        first_poll = False
                 try:
                     diagnostics = get_lidarr_script_diagnostics(connection)
                 except Exception as error:
@@ -878,24 +889,37 @@ def main(*, wake_on_start: bool = False) -> None:
 
     def start_lidarr_import_worker() -> None:
         if (
-            not lidarr_queue_consent["granted"]
+            (not lidarr_queue_consent["granted"] and not lidarr_auto_approved_folders)
             or running
             or lidarr_import_worker["active"]
-            or lidarr_pending_queue.empty()
+            or not lidarr_pending_imports
         ):
             return
         lidarr_import_worker["active"] = True
 
         def worker() -> None:
             while True:
-                if not lidarr_queue_consent["granted"]:
-                    events.put(("lidarr_import_worker_idle",))
-                    return
-                try:
-                    folder_key = lidarr_pending_queue.get_nowait()
-                except queue.Empty:
-                    events.put(("lidarr_import_worker_idle",))
-                    return
+                if lidarr_queue_consent["granted"]:
+                    try:
+                        folder_key = lidarr_pending_queue.get_nowait()
+                    except queue.Empty:
+                        events.put(("lidarr_import_worker_idle",))
+                        return
+                else:
+                    # A fresh import approved for immediate processing must not
+                    # release older albums that the user previously deferred.
+                    approved = order_imports_fifo(tuple(
+                        item for key, item in lidarr_pending_imports.items()
+                        if key in lidarr_auto_approved_folders
+                    ))
+                    if not approved:
+                        events.put(("lidarr_import_worker_idle",))
+                        return
+                    imported_album = approved[0]
+                    folder_key = str(
+                        imported_album.track_paths[0].parent.resolve()
+                    ).casefold()
+                    lidarr_auto_approved_folders.discard(folder_key)
                 imported_album = lidarr_pending_imports.pop(folder_key, None)
                 if imported_album is None:
                     continue
@@ -938,6 +962,8 @@ def main(*, wake_on_start: bool = False) -> None:
                     lidarr_pending_imports[folder_key] = imported_album
                     save_pending_lidarr_queue()
                     lidarr_queue_consent["granted"] = False
+                    lidarr_auto_approved_folders.clear()
+                    lidarr_auto_approved_folders.clear()
                     if monitor is not None:
                         monitor.retry_import(imported_album)
                     events.put(("lidarr_import_cancelled", imported_album, str(error)))
@@ -972,9 +998,12 @@ def main(*, wake_on_start: bool = False) -> None:
             daemon=True,
         ).start()
 
-    def queue_lidarr_imports(imports) -> None:
+    def queue_lidarr_imports(imports, *, auto_process: bool = False) -> None:
         # Lidarr history may return groups in reverse or unspecified order.
+        # Only a genuinely new folder is eligible for the new-import consent
+        # decision; merging another event into a deferred folder never releases it.
         added = False
+        new_folder_keys: set[str] = set()
         for imported_album in order_imports_fifo(imports):
             if set(imported_album.event_ids).issubset(lidarr_cancelled_event_ids):
                 continue
@@ -991,6 +1020,7 @@ def main(*, wake_on_start: bool = False) -> None:
             if existing is None:
                 lidarr_pending_imports[folder_key] = imported_album
                 lidarr_pending_queue.put(folder_key)
+                new_folder_keys.add(folder_key)
                 added = True
             else:
                 merged_paths = tuple(sorted(
@@ -1019,9 +1049,17 @@ def main(*, wake_on_start: bool = False) -> None:
         if added:
             save_pending_lidarr_queue()
             refresh_pending_lidarr_view()
-        if added and not lidarr_queue_consent["granted"] and not lidarr_queue_consent["prompt_pending"]:
-            lidarr_queue_consent["prompt_pending"] = True
-            events.put(("lidarr_import_consent_required", len(lidarr_pending_imports)))
+        if new_folder_keys and auto_process:
+            lidarr_auto_approved_folders.update(new_folder_keys)
+            append_lidarr_log(
+                "Nova Tag was launched by Lidarr for a new import; processing that new album automatically."
+            )
+            start_lidarr_import_worker()
+        elif new_folder_keys:
+            lidarr_new_imports_waiting.update(new_folder_keys)
+            if not lidarr_queue_consent["prompt_pending"]:
+                lidarr_queue_consent["prompt_pending"] = True
+                events.put(("lidarr_import_consent_required",))
         elif lidarr_queue_consent["granted"]:
             start_lidarr_import_worker()
 
@@ -1197,8 +1235,7 @@ def main(*, wake_on_start: bool = False) -> None:
     show_view(home_frame)
     refresh_pending_lidarr_view()
     if lidarr_pending_imports:
-        events.put(("lidarr_import_consent_required", len(lidarr_pending_imports)))
-
+        events.put(("lidarr_restored_queue_consent_required", len(lidarr_pending_imports)))
     def poll() -> None:
         nonlocal running
         try:
@@ -1303,25 +1340,46 @@ def main(*, wake_on_start: bool = False) -> None:
                 elif event[0] == "lidarr_remote_log":
                     append_lidarr_log(f"Lidarr: {event[1]}")
                 elif event[0] == "lidarr_imports":
-                    queue_lidarr_imports(event[1])
+                    initial_poll = bool(event[2]) if len(event) > 2 else False
+                    auto_process = lidarr_wake_startup_pending and initial_poll
+                    if initial_poll:
+                        lidarr_wake_startup_pending = False
+                    queue_lidarr_imports(event[1], auto_process=auto_process)
+                elif event[0] == "lidarr_initial_poll_complete":
+                    lidarr_wake_startup_pending = False
                 elif event[0] == "lidarr_import_consent_required":
+                    # The app was already open when these new albums arrived.
+                    # Ask only about the new arrivals, never the older deferred queue.
+                    new_keys = set(lidarr_new_imports_waiting)
+                    lidarr_new_imports_waiting.clear()
+                    lidarr_queue_consent["prompt_pending"] = False
+                    if new_keys:
+                        answer = messagebox.askyesno(
+                            "New Lidarr album imported",
+                            "A new album has arrived from Lidarr.\n\n"
+                            "Process it now? Choose No to add it to the queue.",
+                            parent=root,
+                        )
+                        if answer:
+                            lidarr_auto_approved_folders.update(new_keys)
+                            status_value.set("New Lidarr album approved; starting processing.")
+                            start_lidarr_import_worker()
+                        else:
+                            refresh_pending_lidarr_view()
+                            status_value.set("New Lidarr album added to the pending queue.")
+                elif event[0] == "lidarr_restored_queue_consent_required":
                     count = event[1]
                     answer = messagebox.askyesno(
-                        "Resume Lidarr album processing?",
-                        f"Nova Tag found {count} pending or previously imported Lidarr album(s).\n\n"
-                        "Would you like to process them now?\n\n"
-                        "Choose No to leave them queued and continue using Nova Tag normally.",
+                        "Resume deferred Lidarr albums?",
+                        f"{count} previously deferred album(s) were restored.\n\n"
+                        "Would you like to resume those albums now?",
                         parent=root,
                     )
-                    lidarr_queue_consent["prompt_pending"] = False
                     if answer:
-                        lidarr_queue_consent["granted"] = True
-                        resume_lidarr_button.configure(state="disabled")
-                        start_lidarr_import_worker()
+                        resume_lidarr_queue()
                     else:
-                        lidarr_queue_consent["granted"] = False
                         refresh_pending_lidarr_view()
-                        status_value.set("Lidarr albums are queued; nothing will process until you resume them.")
+                        status_value.set("Previously deferred Lidarr albums remain queued.")
                 elif event[0] == "lidarr_pending_updated":
                     refresh_pending_lidarr_view()
                 elif event[0] == "lidarr_import_started":
