@@ -9,7 +9,9 @@
 ## Latest validation milestone — 2026-12-28
 
 - User pulled commit `7b50f9b` and ran the complete Windows/Python 3.13 test suite: **432 passed, 10 skipped, 0 failed** in 2.26 seconds. This includes the focused Lidarr tests and the rest of the repository regression suite. The one Windows newline-normalisation test issue was fixed in the test fixture using explicit byte writes; production log-reading behaviour was unchanged.
-- No GitHub Actions workflow was triggered. The local full-suite result is the current validation baseline. Next step is GUI-level Windows verification, then a disposable Lidarr album acceptance test only when the GUI and integration checks are ready.
+- No GitHub Actions workflow was triggered. The local full-suite result is the current validation baseline.
+- User confirmed the startup consent prompt appeared for Lidarr album 1029 and selected **No**. Nova Tag did not start processing. This verifies the explicit-consent gate on the live Windows installation.
+- The Home screen now exposes deferred imports by artist/album, with a dedicated Resume button. The same FIFO queue and consent flag back both Resume controls; declining consent leaves the items listed and idle.
 
 ## Latest Lidarr readiness, consent and cancellation work — 2026-12-28
 
