@@ -774,6 +774,38 @@ def create_animated_cover(
     cache_identity = f"{storefront.lower()}:{album_id}"
     source_path = _source_video_path(folder)
     cached_video = load_cached_bytes("motion-artwork", cache_identity)
+    if cached_video is None:
+        legacy_video = _legacy_source_video_cache_path(album_id, storefront)
+        try:
+            if (
+                legacy_video.is_file()
+                and legacy_video.stat().st_size >= 1024
+                and time.time() - legacy_video.stat().st_mtime
+                <= 30 * 24 * 60 * 60
+            ):
+                legacy_bytes = legacy_video.read_bytes()
+                temporary_source = source_path.with_name(
+                    f".{source_path.name}.legacy-cache-tmp"
+                )
+                temporary_source.write_bytes(legacy_bytes)
+                _validate_source_video(ffprobe_path, ffmpeg_path, temporary_source)
+                if not source_path.exists():
+                    temporary_source.replace(source_path)
+                else:
+                    temporary_source.unlink(missing_ok=True)
+                save_cached_bytes("motion-artwork", cache_identity, legacy_bytes)
+                cached_video = legacy_bytes
+                logging.info(
+                    "Migrated the existing cached Apple Music motion master for album %s.",
+                    album_id,
+                )
+        except Exception as error:
+            temporary_source.unlink(missing_ok=True)
+            logging.warning(
+                "Ignoring invalid legacy motion-artwork cache for album %s: %s",
+                album_id,
+                error,
+            )
     if cached_video is not None and not source_path.exists():
         temporary_source = source_path.with_name(f".{source_path.name}.cache-tmp")
         try:
