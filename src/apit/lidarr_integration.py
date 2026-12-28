@@ -94,6 +94,32 @@ def _track_tag_snapshot(path: Path) -> tuple:
     return tuple(sorted(values, key=lambda item: item[0].casefold()))
 
 
+def _album_musicbrainz_tag_status(paths: list[Path] | tuple[Path, ...]) -> tuple[bool, tuple[str, ...]]:
+    """Report whether any imported track contains a MusicBrainz tag.
+
+    MusicBrainz identifiers are optional metadata indicators, not a per-track
+    completeness requirement. A single matching field on any track is enough.
+    """
+    from mutagen import File as MutagenFile
+
+    found = False
+    unreadable = []
+    for path in paths:
+        try:
+            audio = MutagenFile(path, easy=False)
+        except Exception:
+            unreadable.append(Path(path).name)
+            continue
+        if audio is None:
+            unreadable.append(Path(path).name)
+            continue
+        tags = getattr(audio, "tags", None)
+        if tags and any("musicbrainz" in str(key).casefold() for key in tags):
+            found = True
+            break
+    return found, tuple(unreadable)
+
+
 def _album_file_snapshot(folder: Path) -> tuple:
     """Snapshot file changes and actual embedded metadata for every audio track."""
     snapshot = []
@@ -238,6 +264,7 @@ def process_imported_album(
     cancel_event=None,
     skip_quiet_period: bool = False,
     ready_callback=None,
+    confirm_missing_musicbrainz_fn=None,
 ):
     """Run the album quiet-period gate and shared review engine for an API import."""
     paths = [Path(path) for path in track_paths]
@@ -274,6 +301,25 @@ def process_imported_album(
         )
         if ready_callback is not None:
             ready_callback()
+    if interactive and confirm_missing_musicbrainz_fn is not None:
+        has_musicbrainz_tags, unreadable_tracks = _album_musicbrainz_tag_status(paths)
+        if not has_musicbrainz_tags:
+            message = (
+                "MusicBrainz tags haven't been found in any track in this album. "
+                "Do you want to continue with Apple Music processing?"
+            )
+            if unreadable_tracks:
+                message += (
+                    "\n\nNova Tag could not inspect: "
+                    + ", ".join(unreadable_tracks)
+                    + ". No MusicBrainz tags were found in the tracks it could inspect."
+                )
+            output_fn("No MusicBrainz tags were found anywhere in the imported album.")
+            if not confirm_missing_musicbrainz_fn(message):
+                raise InterruptedError(
+                    "Processing was cancelled because no MusicBrainz tags were found."
+                )
+            output_fn("User confirmed continuing without MusicBrainz tags.")
     _selected, result = review_album(
         folder,
         interactive=interactive,
