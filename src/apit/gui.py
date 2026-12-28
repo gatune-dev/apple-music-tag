@@ -230,6 +230,8 @@ def main(*, wake_on_start: bool = False) -> None:
         LidarrHistoryMonitor,
         LidarrPendingQueueStore,
         order_imports_fifo,
+        order_approved_imports_fifo,
+        should_auto_process_lidarr_import,
     )
     from apit.lidarr_scheduler import (
         default_lidarr_script_path,
@@ -905,10 +907,9 @@ def main(*, wake_on_start: bool = False) -> None:
             while True:
                 # Process only album folders explicitly approved for this run.
                 # This keeps old deferred jobs separate from newly approved imports.
-                approved = order_imports_fifo(tuple(
-                    item for key, item in lidarr_pending_imports.items()
-                    if key in lidarr_auto_approved_folders
-                ))
+                approved = order_approved_imports_fifo(
+                    lidarr_pending_imports, lidarr_auto_approved_folders
+                )
                 if not approved:
                     events.put(("lidarr_import_worker_idle",))
                     return
@@ -1334,7 +1335,10 @@ def main(*, wake_on_start: bool = False) -> None:
                     append_lidarr_log(f"Lidarr: {event[1]}")
                 elif event[0] == "lidarr_imports":
                     initial_poll = bool(event[2]) if len(event) > 2 else False
-                    auto_process = lidarr_wake_startup_pending and initial_poll
+                    auto_process = should_auto_process_lidarr_import(
+                        launched_by_lidarr=lidarr_wake_startup_pending,
+                        initial_history_poll=initial_poll,
+                    )
                     if initial_poll:
                         lidarr_wake_startup_pending = False
                     queue_lidarr_imports(event[1], auto_process=auto_process)
