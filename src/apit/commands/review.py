@@ -1330,6 +1330,8 @@ def review_album(
         )
         try:
             conversions = converter(flac_files, cancel_event=cancel_event)
+        except InterruptedError:
+            raise
         except Exception as error:
             output_fn(f"Conversion failed: {error}")
             output_fn(
@@ -1367,6 +1369,8 @@ def review_album(
             actions, planned_renames, local_album.path, output_fn,
             cancel_event=cancel_event,
         )
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(f"Staged metadata processing failed: {error}")
         output_fn(
