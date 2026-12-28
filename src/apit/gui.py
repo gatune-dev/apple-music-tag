@@ -397,8 +397,7 @@ def main(*, wake_on_start: bool = False) -> None:
             status_value.set("Could not copy the log. See the log for details.")
             append_log(f"Clipboard copy failed: {error}")
 
-    controls = ttk.Frame(frame)    controls.pack(fill="x", pady=(10, 0))
-    preview_button = ttk.Button(controls, text="Preview only")
+    controls = ttk.Frame(frame)    controls.pack(fill="x", pady=(10, 0))    preview_button = ttk.Button(controls, text="Preview only")
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
@@ -513,7 +512,10 @@ def main(*, wake_on_start: bool = False) -> None:
             lidarr_pending_queue.put(folder_key)
         lidarr_auto_approved_folders.clear()
         lidarr_new_imports_waiting.clear()
-        lidarr_queue_consent["granted"] = True
+        # Resume approves only the jobs currently in the deferred queue.
+        # It does not grant blanket consent for imports arriving later.
+        lidarr_auto_approved_folders.update(lidarr_pending_imports)
+        lidarr_queue_consent["granted"] = False
         refresh_pending_lidarr_view()
         start_lidarr_import_worker()
 
@@ -797,8 +799,7 @@ def main(*, wake_on_start: bool = False) -> None:
             and not lidarr_queue_consent["granted"]
             and not lidarr_import_worker["active"]
         )
-        pending_resume_button.configure(
-            state="normal" if can_resume else "disabled"
+        pending_resume_button.configure(            state="normal" if can_resume else "disabled"
         )
         resume_lidarr_button.configure(
             state="normal" if can_resume else "disabled"
@@ -832,7 +833,6 @@ def main(*, wake_on_start: bool = False) -> None:
             last_log_error = None
             known_log_lines: set[str] = set()
             first_log_poll = True
-            first_poll = True
             while not stop_event.is_set():
                 try:
                     result = monitor.poll()
@@ -899,27 +899,20 @@ def main(*, wake_on_start: bool = False) -> None:
 
         def worker() -> None:
             while True:
-                if lidarr_queue_consent["granted"]:
-                    try:
-                        folder_key = lidarr_pending_queue.get_nowait()
-                    except queue.Empty:
-                        events.put(("lidarr_import_worker_idle",))
-                        return
-                else:
-                    # A fresh import approved for immediate processing must not
-                    # release older albums that the user previously deferred.
-                    approved = order_imports_fifo(tuple(
-                        item for key, item in lidarr_pending_imports.items()
-                        if key in lidarr_auto_approved_folders
-                    ))
-                    if not approved:
-                        events.put(("lidarr_import_worker_idle",))
-                        return
-                    imported_album = approved[0]
-                    folder_key = str(
-                        imported_album.track_paths[0].parent.resolve()
-                    ).casefold()
-                    lidarr_auto_approved_folders.discard(folder_key)
+                # Process only album folders explicitly approved for this run.
+                # This keeps old deferred jobs separate from newly approved imports.
+                approved = order_imports_fifo(tuple(
+                    item for key, item in lidarr_pending_imports.items()
+                    if key in lidarr_auto_approved_folders
+                ))
+                if not approved:
+                    events.put(("lidarr_import_worker_idle",))
+                    return
+                imported_album = approved[0]
+                folder_key = str(
+                    imported_album.track_paths[0].parent.resolve()
+                ).casefold()
+                lidarr_auto_approved_folders.discard(folder_key)
                 imported_album = lidarr_pending_imports.pop(folder_key, None)
                 if imported_album is None:
                     continue
@@ -1060,8 +1053,6 @@ def main(*, wake_on_start: bool = False) -> None:
             if not lidarr_queue_consent["prompt_pending"]:
                 lidarr_queue_consent["prompt_pending"] = True
                 events.put(("lidarr_import_consent_required",))
-        elif lidarr_queue_consent["granted"]:
-            start_lidarr_import_worker()
 
     def show_view(view) -> None:
         for page in (home_frame, frame, lidarr_view):
@@ -1197,8 +1188,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     events.put(("lidarr_setup_result", setup, None))
                     return
                 events.put(("lidarr_setup_registered", setup))
-                success, message = test_lidarr_custom_script(
-                    connection, setup.notification_id
+                success, message = test_lidarr_custom_script(                    connection, setup.notification_id
                 )
                 events.put(("lidarr_setup_tested", setup.notification_id, success, message))
                 if not success:
