@@ -470,15 +470,15 @@ def test_mp4_writer_replaces_case_variant_managed_freeform_fields(test_song: Son
 
 def test_real_m4a_roundtrip_is_readable_by_ffprobe(test_song: Song, tmp_path):
     import json
-    import shutil
+    from apit.store.dependencies import resolve_executable
     import subprocess
 
     from apit.file_types.mp4.atom_inspection import read_item_list_text_values
 
-    ffmpeg = shutil.which("ffmpeg")
-    ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
-        pytest.skip(
+    ffmpeg = resolve_executable("ffmpeg")
+    ffprobe = resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+
             "FFmpeg and FFprobe are required for the real-M4A integration test."
         )
 
@@ -588,7 +588,7 @@ def test_real_m4a_update_removes_id32_unsynchronised_lyrics_and_preserves_other_
     test_song: Song, tmp_path, monkeypatch
 ):
     import io
-    import shutil
+    from apit.store.dependencies import resolve_executable
     import struct
     import subprocess
 
@@ -599,9 +599,9 @@ def test_real_m4a_update_removes_id32_unsynchronised_lyrics_and_preserves_other_
 
     from apit.file_types.mp4.id3_atoms import has_id32_unsynced_lyrics
 
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        pytest.skip("FFmpeg is required for the real-M4A ID32 integration test.")
+    ffmpeg = resolve_executable("ffmpeg")
+    assert ffmpeg is not None, "Install FFmpeg with `apit dependencies install ffmpeg` before running tests."
+
 
     def atom(name: bytes, payload: bytes) -> bytes:
         return struct.pack(">I4s", len(payload) + 8, name) + payload
