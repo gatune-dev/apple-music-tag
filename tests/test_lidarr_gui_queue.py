@@ -94,3 +94,25 @@ def test_cancelled_lidarr_import_exposes_explicit_resume_control():
 
     assert 'resume_lidarr_button.configure(state="normal")' in handler
     assert "use Resume queued Lidarr albums when you are ready" in handler
+
+
+def test_deferred_lidarr_imports_are_listed_on_the_home_screen():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+
+    assert 'text="Pending Lidarr albums"' in source
+    assert 'text="Resume pending albums"' in source
+    assert "def refresh_pending_lidarr_view() -> None:" in source
+    assert "order_imports_fifo(tuple(lidarr_pending_imports.values()))" in source
+    assert "pending_lidarr_list.insert(" in source
+    assert "pending_resume_button.configure(command=resume_lidarr_queue)" in source
+
+
+def test_declining_startup_consent_keeps_pending_albums_deferred():
+    source = GUI_SOURCE.read_text(encoding="utf-8")
+    start = source.index('elif event[0] == "lidarr_import_consent_required":')
+    end = source.index('elif event[0] == "lidarr_pending_updated":', start)
+    handler = source[start:end]
+
+    assert 'lidarr_queue_consent["granted"] = False' in handler
+    assert "refresh_pending_lidarr_view()" in handler
+    assert "Nothing will start until you choose Resume." in source
