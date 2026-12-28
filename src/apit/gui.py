@@ -228,6 +228,7 @@ def main(*, wake_on_start: bool = False) -> None:
     from apit.lidarr_monitor import (
         LidarrAlbumImport,
         LidarrHistoryMonitor,
+        LidarrPendingQueueStore,
         order_imports_fifo,
     )
     from apit.lidarr_scheduler import (
@@ -254,6 +255,24 @@ def main(*, wake_on_start: bool = False) -> None:
         style.theme_use("clam")
     style.configure("TFrame", background="#202124")
     style.configure("TLabel", background="#202124", foreground="#e8eaed")
+    style.configure(
+        "Pending.TLabelframe",
+        background="#202124",
+        bordercolor="#5f6368",
+        relief="solid",
+    )
+    style.configure(
+        "Pending.TLabelframe.Label",
+        background="#202124",
+        foreground="#e8eaed",
+    )
+    style.configure(
+        "Pending.TLabel",
+        background="#292b2f",
+        foreground="#e8eaed",
+        padding=(2, 2),
+    )
+    style.configure("Pending.TFrame", background="#292b2f")
     style.configure(
         "TButton",
         background="#35383d",
@@ -527,21 +546,36 @@ def main(*, wake_on_start: bool = False) -> None:
     ).pack(anchor="w", pady=(18, 0))
 
     pending_lidarr_frame = ttk.LabelFrame(
-        home_frame, text="Pending Lidarr albums", padding=10
+        home_frame,
+        text="Pending Lidarr albums",
+        padding=10,
+        style="Pending.TLabelframe",
     )
     pending_lidarr_frame.pack(fill="x", pady=(18, 0))
+    pending_lidarr_panel = ttk.Frame(
+        pending_lidarr_frame, style="Pending.TFrame", padding=2
+    )
+    pending_lidarr_panel.pack(fill="x")
     pending_lidarr_status = tk.StringVar(value="No pending Lidarr albums.")
     ttk.Label(
-        pending_lidarr_frame, textvariable=pending_lidarr_status, wraplength=560
+        pending_lidarr_panel,
+        textvariable=pending_lidarr_status,
+        wraplength=560,
+        style="Pending.TLabel",
     ).pack(anchor="w", pady=(0, 6))
     pending_lidarr_list = tk.Listbox(
-        pending_lidarr_frame,
+        pending_lidarr_panel,
         height=4,
         background="#17191c",
         foreground="#e8eaed",
         selectbackground="#365b85",
+        selectforeground="#ffffff",
+        highlightbackground="#5f6368",
+        highlightcolor="#8ab4f8",
+        highlightthickness=1,
         relief="flat",
         activestyle="none",
+        borderwidth=0,
     )
     pending_lidarr_list.pack(fill="x")
     pending_resume_button = ttk.Button(
@@ -703,11 +737,23 @@ def main(*, wake_on_start: bool = False) -> None:
     }
     lidarr_pending_queue: queue.Queue = queue.Queue()
     lidarr_pending_imports: dict[str, LidarrAlbumImport] = {}
+    lidarr_pending_store = LidarrPendingQueueStore()
     lidarr_active_folders: set[str] = set()
     lidarr_import_worker = {"active": False}
     lidarr_queue_consent = {"granted": False, "prompt_pending": False}
     lidarr_cancelled_event_ids: set[int] = set()
     active_lidarr_cancel = {"event": None}
+
+    # Deferred jobs survive a normal close/restart. They remain idle until the
+    # user explicitly accepts the startup prompt or presses Resume.
+    for restored_import in lidarr_pending_store.load():
+        restored_key = str(
+            restored_import.track_paths[0].parent.resolve()
+        ).casefold()
+        lidarr_pending_imports[restored_key] = restored_import
+        lidarr_pending_queue.put(restored_key)
+    if lidarr_pending_imports:
+        lidarr_queue_consent["prompt_pending"] = True
 
     def refresh_pending_lidarr_view() -> None:
         pending_lidarr_list.delete(0, "end")
@@ -844,6 +890,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 imported_album = lidarr_pending_imports.pop(folder_key, None)
                 if imported_album is None:
                     continue
+                lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
                 events.put(("lidarr_pending_updated",))
                 lidarr_active_folders.add(folder_key)
                 cancel_event = threading.Event()
@@ -880,6 +927,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     monitor = lidarr_monitor_runtime.get("monitor")
                     lidarr_cancelled_event_ids.update(imported_album.event_ids)
                     lidarr_pending_imports[folder_key] = imported_album
+                    lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
                     lidarr_queue_consent["granted"] = False
                     if monitor is not None:
                         monitor.retry_import(imported_album)
@@ -960,6 +1008,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 )
                 added = True
         if added:
+            lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
             refresh_pending_lidarr_view()
         if added and not lidarr_queue_consent["granted"] and not lidarr_queue_consent["prompt_pending"]:
             lidarr_queue_consent["prompt_pending"] = True
@@ -1137,6 +1186,9 @@ def main(*, wake_on_start: bool = False) -> None:
 
     lidarr_test_button.configure(command=start_lidarr_test)
     show_view(home_frame)
+    refresh_pending_lidarr_view()
+    if lidarr_pending_imports:
+        events.put(("lidarr_import_consent_required", len(lidarr_pending_imports)))
 
     def poll() -> None:
         nonlocal running
