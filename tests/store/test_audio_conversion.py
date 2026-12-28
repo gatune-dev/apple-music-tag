@@ -237,7 +237,7 @@ def test_real_flac_conversion_preserves_original_release_date_and_year(tmp_path)
     from apit.file_types.mp4.atom_inspection import read_item_list_text_values
 
     source = tmp_path / "original.flac"
-    subprocess.run(  # noqa: S603 - Executable resolved with shutil.which; arguments are fixed.
+    subprocess.run(  # noqa: S603 - Executable resolved with Nova Tag dependency discovery; arguments are fixed.
         [
             ffmpeg,
             "-v",
