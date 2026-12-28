@@ -50,6 +50,23 @@ def order_imports_fifo(
     return tuple(sorted(imports, key=key))
 
 
+def should_auto_process_lidarr_import(
+    *, launched_by_lidarr: bool, initial_history_poll: bool
+) -> bool:
+    """Auto-approve only imports discovered during a Lidarr-triggered app launch."""
+    return bool(launched_by_lidarr and initial_history_poll)
+
+
+def order_approved_imports_fifo(
+    pending: dict[str, LidarrAlbumImport], approved_folder_keys: set[str]
+) -> tuple[LidarrAlbumImport, ...]:
+    """Return only explicitly approved pending jobs, preserving FIFO order."""
+    return order_imports_fifo(tuple(
+        item for folder_key, item in pending.items()
+        if folder_key in approved_folder_keys
+    ))
+
+
 @dataclass(frozen=True)
 class LidarrPollResult:
     """A poll result plus event IDs that the caller should acknowledge after queueing."""
