@@ -291,11 +291,15 @@ def _preserve_existing_artist_metadata(
         )
 
 
-def _validate_artist_credits(songs: list[Song]) -> None:
+def _validate_artist_credits(
+    songs: list[Song], files: tuple[Path, ...] | list[Path] | None = None
+) -> None:
     """Refuse to erase featured identities when structured credits are unavailable."""
     import re
 
-    for song in songs:
+    for index, song in enumerate(songs):
+        source_name = f" ({files[index].name})" if files is not None and index < len(files) else ""
+        track_label = f"Track {song.track_number}{source_name}"
         if (
             len(song.artists) == 1
             and song.artist.strip()
@@ -303,7 +307,7 @@ def _validate_artist_credits(songs: list[Song]) -> None:
             != _normalize_artist_credit(song.artists[0])
         ):
             raise ValueError(
-                f"Track {song.track_number} has display ARTIST {song.artist!r}, "
+                f"{track_label} has display ARTIST {song.artist!r}, "
                 f"but only one structured artist identity is available "
                 f"({song.artists[0]!r}). The credit cannot be reconciled safely; "
                 "existing files are unchanged."
@@ -313,7 +317,7 @@ def _validate_artist_credits(songs: list[Song]) -> None:
         )
         if has_feature_credit and len(song.artists) < 2:
             raise ValueError(
-                f"Track {song.track_number} ({song.title!r}) includes a featured "
+                f"{track_label} ({song.title!r}) includes a featured "
                 "artist credit, but fewer than two individual artist identities "
                 "are available. Existing files will not be modified."
             )
@@ -357,11 +361,15 @@ def _composite_artist_credit_covers(display: str, artists: list[str]) -> bool:
 
 
 def _apply_artist_tag_policy(
-    songs: list[Song], output_fn: Callable[[str], None]
+    songs: list[Song],
+    output_fn: Callable[[str], None],
+    files: tuple[Path, ...] | list[Path] | None = None,
 ) -> int:
     """Apply the user's preserve/expand/review rule without guessing at credits."""
     updated = 0
-    for song in songs:
+    for index, song in enumerate(songs):
+        source_name = f" ({files[index].name})" if files is not None and index < len(files) else ""
+        track_label = f"Track {song.track_number}{source_name}"
         song.artist_values = []
         # The structured-credit parser already deduplicates repeated identities.
         # Do not deduplicate names here: distinct MusicBrainz IDs can share a name.
@@ -391,7 +399,7 @@ def _apply_artist_tag_policy(
                 > 1
             ):
                 raise ValueError(
-                    f"Track {song.track_number} has multiple distinct artist identities "
+                    f"{track_label} has multiple distinct artist identities "
                     f"named {artists[0]!r}, but its ARTIST display credit is ambiguous. "
                     "Review the artist credits before writing; existing files are unchanged."
                 )
@@ -400,7 +408,7 @@ def _apply_artist_tag_policy(
             continue
 
         raise ValueError(
-            f"Track {song.track_number} has ARTIST {song.artist!r}, which cannot be "
+            f"{track_label} has ARTIST {song.artist!r}, which cannot be "
             "confidently reconciled with the structured artist credits "
             f"{artists!r}. Review the credits before writing; existing files are unchanged."
         )
@@ -1236,14 +1244,14 @@ def review_album(
     try:
         _preserve_existing_artist_metadata(songs, local_album.audio_files)
         enrich_songs_with_musicbrainz(songs, local_album.audio_files)
-        _validate_artist_credits(songs)
+        _validate_artist_credits(songs, local_album.audio_files)
     except Exception as error:
         output_fn(
             f"Artist metadata safety check failed: {error}. No files were changed."
         )
         return None, CommandResult.FAIL
     _raise_if_cancelled(cancel_event)
-    _apply_artist_tag_policy(songs, output_fn)
+    _apply_artist_tag_policy(songs, output_fn, local_album.audio_files)
 
     # FFmpeg writes each FLAC beside its source with an M4A extension. Plan the
     # final paths now so filename collisions are found before conversion deletes
