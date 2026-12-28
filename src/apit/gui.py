@@ -1242,6 +1242,8 @@ def main(*, wake_on_start: bool = False) -> None:
                     progress_bar.stop()
                     progress_bar.pack_forget()
                     running = False
+                    active_lidarr_cancel["event"] = None
+                    cancel_button.configure(state="disabled")
                     preview_button.configure(state="normal")
                     process_button.configure(state="normal")
                     browse_button.configure(state="normal")
