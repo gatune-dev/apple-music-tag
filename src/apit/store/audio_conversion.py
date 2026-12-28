@@ -262,12 +262,19 @@ def convert_flac_to_alac(
                 _raise_conversion_error(
                     f"Audio properties changed during conversion: {source.name}"
                 )
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError(
+                    "FLAC conversion was cancelled; original FLAC files were retained."
+                )
             temporary_path.replace(destination)
             results.append(
                 ConversionResult(source, destination, duration, sample_rate, channels)
             )
-        except Exception:
+        except Exception as error:
             temporary_path.unlink(missing_ok=True)
+            if isinstance(error, InterruptedError):
+                for result in results:
+                    result.output.unlink(missing_ok=True)
             raise
 
     # Album-wide safety gate: do not remove any source until every output has
