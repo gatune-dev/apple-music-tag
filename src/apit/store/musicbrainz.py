@@ -591,7 +591,8 @@ def enrich_songs_with_musicbrainz(songs, files) -> None:
             enriched_tracks += 1
 
     logging.info(
-        "MusicBrainz supplied individual artist credits for %d of %d tracks",
+        "MusicBrainz artist-credit enrichment was available for %d of %d tracks "
+        "(this is not a check for embedded MusicBrainz tags)",
         enriched_tracks,
         len(songs),
     )
