@@ -341,6 +341,16 @@ def main(*, wake_on_start: bool = False) -> None:
     preview_button.pack(side="left")
     process_button = ttk.Button(controls, text="Process album")
     process_button.pack(side="left", padx=(8, 0))
+    cancel_button = ttk.Button(
+        controls, text="Cancel processing", state="disabled",
+        command=lambda: active_lidarr_cancel["event"].set()
+        if active_lidarr_cancel["event"] is not None else None,
+    )
+    cancel_button.pack(side="left", padx=(8, 0))
+    resume_lidarr_button = ttk.Button(
+        controls, text="Resume queued Lidarr albums", state="disabled"
+    )
+    resume_lidarr_button.pack(side="left", padx=(8, 0))
     ttk.Button(controls, text="Copy log", command=copy_log).pack(
         side="left", padx=(8, 0)
     )
@@ -374,6 +384,9 @@ def main(*, wake_on_start: bool = False) -> None:
             status_value.set("Another album is already being processed. It will run next in the Lidarr queue.")
             return
         running = True
+        manual_cancel_event = threading.Event()
+        active_lidarr_cancel["event"] = manual_cancel_event
+        cancel_button.configure(state="normal")
         preview_button.configure(state="disabled")
         process_button.configure(state="disabled")
         browse_button.configure(state="disabled")
@@ -394,13 +407,24 @@ def main(*, wake_on_start: bool = False) -> None:
                     output_fn=lambda line: events.put(("log", line)),
                     select_candidate_fn=select_edition,
                     progress_fn=lambda message: events.put(("progress", message)),
+                    cancel_event=manual_cancel_event,
                 )
                 events.put(("finished", result, None, preview_only))
+            except InterruptedError as error:
+                events.put(("cancelled", str(error), preview_only))
             except Exception as error:
                 events.put(("log", traceback.format_exc()))
                 events.put(("finished", CommandResult.FAIL, error, preview_only))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    resume_lidarr_button.configure(
+        command=lambda: (
+            lidarr_queue_consent.update(granted=True),
+            resume_lidarr_button.configure(state="disabled"),
+            start_lidarr_import_worker(),
+        )
+    )
 
     preview_button.configure(command=lambda: start(preview_only=True))
     process_button.configure(command=lambda: start(preview_only=False))
@@ -582,6 +606,9 @@ def main(*, wake_on_start: bool = False) -> None:
     lidarr_pending_imports: dict[str, LidarrAlbumImport] = {}
     lidarr_active_folders: set[str] = set()
     lidarr_import_worker = {"active": False}
+    lidarr_queue_consent = {"granted": False, "prompt_pending": False}
+    lidarr_cancelled_event_ids: set[int] = set()
+    active_lidarr_cancel = {"event": None}
 
     def start_lidarr_monitor(connection) -> None:
         current = lidarr_monitor_runtime.get("monitor")
@@ -663,7 +690,12 @@ def main(*, wake_on_start: bool = False) -> None:
         ).start()
 
     def start_lidarr_import_worker() -> None:
-        if running or lidarr_import_worker["active"] or lidarr_pending_queue.empty():
+        if (
+            not lidarr_queue_consent["granted"]
+            or running
+            or lidarr_import_worker["active"]
+            or lidarr_pending_queue.empty()
+        ):
             return
         lidarr_import_worker["active"] = True
 
@@ -678,6 +710,8 @@ def main(*, wake_on_start: bool = False) -> None:
                 if imported_album is None:
                     continue
                 lidarr_active_folders.add(folder_key)
+                cancel_event = threading.Event()
+                active_lidarr_cancel["event"] = cancel_event
                 events.put(("lidarr_import_started", imported_album))
                 try:
                     result = process_imported_album(
@@ -686,6 +720,7 @@ def main(*, wake_on_start: bool = False) -> None:
                         select_candidate_fn=select_edition,
                         output_fn=lambda line: events.put(("lidarr_import_log", line)),
                         progress_fn=lambda line: events.put(("lidarr_import_progress", line)),
+                        cancel_event=cancel_event,
                     )
                     monitor = lidarr_monitor_runtime.get("monitor")
                     if monitor is not None:
@@ -697,6 +732,12 @@ def main(*, wake_on_start: bool = False) -> None:
                             ))
                         else:
                             monitor.acknowledge_import(imported_album)
+                except InterruptedError as error:
+                    monitor = lidarr_monitor_runtime.get("monitor")
+                    lidarr_cancelled_event_ids.update(imported_album.event_ids)
+                    if monitor is not None:
+                        monitor.retry_import(imported_album)
+                    events.put(("lidarr_import_cancelled", imported_album, str(error)))
                 except Exception:
                     error_text = traceback.format_exc()
                     monitor = lidarr_monitor_runtime.get("monitor")
@@ -717,6 +758,7 @@ def main(*, wake_on_start: bool = False) -> None:
                 else:
                     events.put(("lidarr_import_finished", imported_album, result, None))
                 finally:
+                    active_lidarr_cancel["event"] = None
                     lidarr_active_folders.discard(folder_key)
 
         threading.Thread(
@@ -727,7 +769,10 @@ def main(*, wake_on_start: bool = False) -> None:
 
     def queue_lidarr_imports(imports) -> None:
         # Lidarr history may return groups in reverse or unspecified order.
+        added = False
         for imported_album in order_imports_fifo(imports):
+            if set(imported_album.event_ids).issubset(lidarr_cancelled_event_ids):
+                continue
             if not imported_album.track_paths:
                 continue
             folder_key = str(imported_album.track_paths[0].parent.resolve()).casefold()
@@ -741,6 +786,7 @@ def main(*, wake_on_start: bool = False) -> None:
             if existing is None:
                 lidarr_pending_imports[folder_key] = imported_album
                 lidarr_pending_queue.put(folder_key)
+                added = True
             else:
                 merged_paths = tuple(sorted(
                     set(existing.track_paths) | set(imported_album.track_paths),
@@ -764,7 +810,12 @@ def main(*, wake_on_start: bool = False) -> None:
                     latest_date,
                     first_date,
                 )
-        start_lidarr_import_worker()
+                added = True
+        if added and not lidarr_queue_consent["granted"] and not lidarr_queue_consent["prompt_pending"]:
+            lidarr_queue_consent["prompt_pending"] = True
+            events.put(("lidarr_import_consent_required", len(lidarr_pending_imports)))
+        elif lidarr_queue_consent["granted"]:
+            start_lidarr_import_worker()
 
     def show_view(view) -> None:
         for page in (home_frame, frame, lidarr_view):
@@ -1036,6 +1087,24 @@ def main(*, wake_on_start: bool = False) -> None:
                     append_lidarr_log(f"Lidarr: {event[1]}")
                 elif event[0] == "lidarr_imports":
                     queue_lidarr_imports(event[1])
+                elif event[0] == "lidarr_import_consent_required":
+                    count = event[1]
+                    answer = messagebox.askyesno(
+                        "Resume Lidarr album processing?",
+                        f"Nova Tag found {count} pending or previously imported Lidarr album(s).\n\n"
+                        "Would you like to process them now?\n\n"
+                        "Choose No to leave them queued and continue using Nova Tag normally.",
+                        parent=root,
+                    )
+                    lidarr_queue_consent["prompt_pending"] = False
+                    if answer:
+                        lidarr_queue_consent["granted"] = True
+                        resume_lidarr_button.configure(state="disabled")
+                        start_lidarr_import_worker()
+                    else:
+                        lidarr_queue_consent["granted"] = False
+                        resume_lidarr_button.configure(state="normal")
+                        status_value.set("Lidarr albums are queued; nothing will process until you resume them.")
                 elif event[0] == "lidarr_import_started":
                     imported_album = event[1]
                     folder = imported_album.track_paths[0].parent
@@ -1060,6 +1129,7 @@ def main(*, wake_on_start: bool = False) -> None:
                     if not progress_bar.winfo_ismapped():
                         progress_bar.pack(side="right", padx=(8, 0))
                     progress_bar.start(12)
+                    cancel_button.configure(state="normal")
                 elif event[0] == "lidarr_import_log":
                     append_lidarr_log(event[1])
                     append_log(event[1])
@@ -1067,11 +1137,37 @@ def main(*, wake_on_start: bool = False) -> None:
                     status_value.set(event[1])
                     append_lidarr_log(event[1])
                     append_log(event[1])
+                elif event[0] == "lidarr_import_cancelled":
+                    imported_album, reason = event[1:]
+                    progress_bar.stop()
+                    progress_bar.pack_forget()
+                    running = False
+                    cancel_button.configure(state="disabled")
+                    preview_button.configure(state="normal")
+                    process_button.configure(state="normal")
+                    browse_button.configure(state="normal")
+                    status_value.set("Album processing cancelled. Original files were retained.")
+                    append_log(f"Cancelled Lidarr album {imported_album.album_id}: {reason}")
+                    append_log("The cancelled import is held for an explicit resume decision on a later launch.")
+                elif event[0] == "cancelled":
+                    reason, was_preview = event[1:]
+                    progress_bar.stop()
+                    progress_bar.pack_forget()
+                    running = False
+                    active_lidarr_cancel["event"] = None
+                    cancel_button.configure(state="disabled")
+                    preview_button.configure(state="normal")
+                    process_button.configure(state="normal")
+                    browse_button.configure(state="normal")
+                    status_value.set("Processing cancelled. Original album files were retained.")
+                    append_log(reason)
                 elif event[0] == "lidarr_import_finished":
                     imported_album, result, error_text = event[1:]
                     progress_bar.stop()
                     progress_bar.pack_forget()
                     running = False
+                    active_lidarr_cancel["event"] = None
+                    cancel_button.configure(state="disabled")
                     preview_button.configure(state="normal")
                     process_button.configure(state="normal")
                     browse_button.configure(state="normal")
@@ -1106,6 +1202,9 @@ def main(*, wake_on_start: bool = False) -> None:
                         )
                 elif event[0] == "lidarr_import_worker_idle":
                     lidarr_import_worker["active"] = False
+                    resume_lidarr_button.configure(
+                        state="normal" if lidarr_pending_imports else "disabled"
+                    )
                     start_lidarr_import_worker()
                 elif event[0] == "lidarr_wake_requested":
                     append_lidarr_log("Received a Lidarr wake-up request.")
