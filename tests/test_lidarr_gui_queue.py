@@ -92,7 +92,19 @@ def test_cancelled_lidarr_import_exposes_explicit_resume_control():
     end = source.index('elif event[0] == "cancelled":', start)
     handler = source[start:end]
 
-    assert 'resume_lidarr_button.configure(state="normal")' in handler
+    # Cancellation refreshes the queue view. The worker then emits its idle
+    # event, which clears the active flag and refreshes the controls again.
+    assert "refresh_pending_lidarr_view()" in handler
+    idle_start = source.index('elif event[0] == "lidarr_import_worker_idle":')
+    idle_end = source.index('elif event[0] == "lidarr_wake_requested":', idle_start)
+    idle_handler = source[idle_start:idle_end]
+    assert 'lidarr_import_worker["active"] = False' in idle_handler
+    assert "refresh_pending_lidarr_view()" in idle_handler
+
+    refresh_start = source.index("def refresh_pending_lidarr_view() -> None:")
+    refresh_end = source.index("def start_lidarr_monitor(", refresh_start)
+    refresh_handler = source[refresh_start:refresh_end]
+    assert 'state="normal" if can_resume else "disabled"' in refresh_handler
     assert "use Resume queued Lidarr albums when you are ready" in handler
 
 
