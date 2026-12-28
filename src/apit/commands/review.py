@@ -1329,7 +1329,11 @@ def review_album(
             f"Converting {len(flac_files)} FLAC track(s) to ALAC before metadata tagging."
         )
         try:
-            conversions = converter(flac_files, cancel_event=cancel_event)
+            conversions = (
+                converter(flac_files, cancel_event=cancel_event)
+                if cancel_event is not None
+                else converter(flac_files)
+            )
         except InterruptedError:
             raise
         except Exception as error:
