@@ -13,14 +13,12 @@ import traceback
 from apit.command_result import CommandResult
 from apit.commands.review import review_album
 from apit.store.processing_state import ProcessingStateStore
-from mutagen import File as MutagenFile
 
 
 DEFAULT_START_DELAY_SECONDS = 0.0
 DEFAULT_POST_TAG_QUIET_SECONDS = 3.0
 DEFAULT_POLL_INTERVAL_SECONDS = 1.0
 DEFAULT_STABILITY_TIMEOUT_SECONDS = 900.0
-DEFAULT_MUSICBRAINZ_TAG_TIMEOUT_SECONDS = 120.0
 
 
 def _normalise_environment(environment: Mapping[str, str]) -> dict[str, str]:
@@ -53,129 +51,6 @@ def _album_folder_from_event(environment: dict[str, str]) -> Path:
             "Imported tracks are in more than one folder. Refusing to guess the album folder."
         )
     return next(iter(parents))
-
-
-def _musicbrainz_field_name(value: object) -> str:
-    """Normalise FLAC, ID3 and MP4 MusicBrainz field names."""
-    name = str(value).strip().casefold()
-    for prefix in ("----:com.apple.itunes:", "txxx:"):
-        if name.startswith(prefix):
-            name = name[len(prefix):]
-    return "".join(character for character in name if character.isalnum())
-
-
-def _tag_text_values(value: object) -> tuple[str, ...]:
-    """Extract non-empty text from Mutagen FLAC, ID3 and MP4 tag values."""
-    if hasattr(value, "text"):
-        value = value.text
-    if isinstance(value, (str, bytes, bytearray)):
-        values = [value]
-    elif isinstance(value, (list, tuple)):
-        values = list(value)
-    else:
-        values = [value]
-    result = []
-    for item in values:
-        if hasattr(item, "decode") and not isinstance(item, str):
-            try:
-                item = item.decode("utf-8", errors="replace")
-            except TypeError:
-                item = str(item)
-        elif not isinstance(item, str):
-            item = str(item)
-        text = item.strip().strip(chr(0))
-        if text:
-            result.append(text)
-    return tuple(result)
-
-
-def _musicbrainz_ids_present(path: Path) -> bool:
-    """Require album/release and track/release-track IDs on one audio file."""
-    audio = MutagenFile(path, easy=False)
-    tags = getattr(audio, "tags", None) if audio is not None else None
-    if not tags:
-        return False
-
-    album_ids: list[str] = []
-    track_ids: list[str] = []
-    for key, value in tags.items():
-        field = _musicbrainz_field_name(key)
-        # ID3 TXXX frames expose their description separately from their key.
-        description = getattr(value, "desc", None)
-        if description:
-            field = _musicbrainz_field_name(description)
-        values = _tag_text_values(value)
-        if field in {"musicbrainzalbumid", "musicbrainzreleaseid"}:
-            album_ids.extend(values)
-        elif field in {"musicbrainztrackid", "musicbrainzreleasetrackid"}:
-            track_ids.extend(values)
-
-    return bool(album_ids and track_ids)
-
-
-def _missing_musicbrainz_tracks(
-    paths: list[Path] | tuple[Path, ...],
-) -> tuple[Path, ...]:
-    """Return tracks lacking either a MusicBrainz album/release ID or track ID."""
-    missing = []
-    for path in paths:
-        try:
-            if not _musicbrainz_ids_present(Path(path)):
-                missing.append(Path(path))
-        except Exception:
-            # An unreadable tag container is not evidence that required IDs exist.
-            missing.append(Path(path))
-    return tuple(missing)
-
-
-def _wait_for_musicbrainz_tags(
-    paths: list[Path] | tuple[Path, ...],
-    *,
-    timeout: float = DEFAULT_MUSICBRAINZ_TAG_TIMEOUT_SECONDS,
-    poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
-    monotonic=time.monotonic,
-    sleep=time.sleep,
-    output_fn=print,
-    cancel_event=None,
-) -> None:
-    """Wait a bounded time for Lidarr IDs, then report exactly which tracks are missing."""
-    if timeout <= 0 or poll_interval <= 0:
-        raise ValueError("MusicBrainz readiness timeout and poll interval must be positive.")
-    deadline = monotonic() + timeout
-    output_fn("Checking every imported track for MusicBrainz album/release and track IDs...")
-    last_report = None
-    last_report_at = None
-    while True:
-        if cancel_event is not None and cancel_event.is_set():
-            raise InterruptedError(
-                "Album processing was cancelled during MusicBrainz readiness checking."
-            )
-        missing = _missing_musicbrainz_tracks(paths)
-        if not missing:
-            output_fn("MusicBrainz album/release and track IDs are present on every imported track.")
-            return
-        now = monotonic()
-        remaining = deadline - now
-        if remaining <= 0:
-            names = ", ".join(path.name for path in missing)
-            raise TimeoutError(
-                "MusicBrainz readiness timed out after "
-                f"{timeout:g} seconds. Missing album/release or track IDs: {names}. "
-                "No album files were changed."
-            )
-        report = tuple(path.name for path in missing)
-        if (
-            report != last_report
-            or last_report_at is None
-            or now - last_report_at >= 10
-        ):
-            output_fn(
-                f"Waiting for MusicBrainz IDs on {len(missing)} track(s) "
-                f"(readiness timeout in {remaining:.0f}s): " + ", ".join(report)
-            )
-            last_report = report
-            last_report_at = now
-        sleep(min(poll_interval, remaining))
 
 
 def _track_snapshot(paths: list[Path]) -> tuple[tuple[str, int, int, int], ...]:
@@ -321,13 +196,6 @@ def process_imported_album(
             "Imported tracks are in more than one folder. Refusing to guess the album folder."
         )
     folder = next(iter(parents))
-    _wait_for_musicbrainz_tags(
-        paths,
-        timeout=DEFAULT_MUSICBRAINZ_TAG_TIMEOUT_SECONDS,
-        poll_interval=DEFAULT_POLL_INTERVAL_SECONDS,
-        output_fn=output_fn,
-        cancel_event=cancel_event,
-    )
     start_delay, quiet_seconds, poll_interval, timeout = _settle_settings({})
     _wait_for_album_quiet_period(
         paths,
@@ -381,12 +249,6 @@ def main(environment: dict[str, str] | None = None) -> int:
         folder = _album_folder_from_event(environment)
         start_delay, stable_seconds, poll_interval, timeout = _settle_settings(
             environment
-        )
-        _wait_for_musicbrainz_tags(
-            tracks,
-            timeout=DEFAULT_MUSICBRAINZ_TAG_TIMEOUT_SECONDS,
-            poll_interval=poll_interval,
-            output_fn=print,
         )
         _wait_for_album_quiet_period(
             tracks,
