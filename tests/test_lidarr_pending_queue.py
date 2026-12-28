@@ -61,3 +61,34 @@ def test_deferred_queue_ignores_invalid_records_and_keeps_valid_ones(tmp_path):
     assert len(restored) == 1
     assert restored[0].album_id == 7
     assert restored[0].event_ids == (77,)
+
+
+
+def test_only_first_poll_of_lidarr_launched_session_auto_approves():
+    from apit.lidarr_monitor import should_auto_process_lidarr_import
+
+    assert should_auto_process_lidarr_import(
+        launched_by_lidarr=True, initial_history_poll=True
+    )
+    assert not should_auto_process_lidarr_import(
+        launched_by_lidarr=True, initial_history_poll=False
+    )
+    assert not should_auto_process_lidarr_import(
+        launched_by_lidarr=False, initial_history_poll=True
+    )
+
+
+def test_automatic_new_import_does_not_release_older_deferred_album(tmp_path):
+    from apit.lidarr_monitor import order_approved_imports_fifo
+
+    deferred = _album(tmp_path, 11, 101, "2026-12-28T20:01:00+00:00")
+    new_import = _album(tmp_path, 22, 202, "2026-12-28T20:02:00+00:00")
+    pending = {
+        str(deferred.track_paths[0].parent.resolve()).casefold(): deferred,
+        str(new_import.track_paths[0].parent.resolve()).casefold(): new_import,
+    }
+    approved_key = str(new_import.track_paths[0].parent.resolve()).casefold()
+
+    approved = order_approved_imports_fifo(pending, {approved_key})
+
+    assert [item.album_id for item in approved] == [22]
