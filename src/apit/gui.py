@@ -724,14 +724,10 @@ def main(*, wake_on_start: bool = False) -> None:
                     )
                     monitor = lidarr_monitor_runtime.get("monitor")
                     if monitor is not None:
-                        if result is CommandResult.FAIL:
-                            monitor.retry_import(imported_album)
-                            events.put((
-                                "lidarr_import_log",
-                                f"Lidarr album {imported_album.album_id} returned a failure result; it will be retried after the next history poll.",
-                            ))
-                        else:
-                            monitor.acknowledge_import(imported_album)
+                        # A processing failure is terminal for this import event.
+                        # Releasing it for the next history poll caused an endless
+                        # retry loop and repeated the three-second readiness gate.
+                        monitor.acknowledge_import(imported_album)
                 except InterruptedError as error:
                     monitor = lidarr_monitor_runtime.get("monitor")
                     lidarr_cancelled_event_ids.update(imported_album.event_ids)
@@ -743,11 +739,13 @@ def main(*, wake_on_start: bool = False) -> None:
                     monitor = lidarr_monitor_runtime.get("monitor")
                     if monitor is not None:
                         try:
-                            monitor.retry_import(imported_album)
-                        except Exception as retry_error:
+                            # Unexpected processing errors are terminal too. The
+                            # diagnostic traceback is shown below; never auto-retry.
+                            monitor.acknowledge_import(imported_album)
+                        except Exception as acknowledge_error:
                             events.put((
                                 "lidarr_import_log",
-                                f"Could not release the failed import for retry: {retry_error}",
+                                f"Could not record the failed import outcome: {acknowledge_error}",
                             ))
                     events.put((
                         "lidarr_import_finished",
