@@ -310,3 +310,16 @@ Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecess
 - Reduced the repetitive successful Apple Music catalogue cache-hit message from INFO to DEBUG. Cache behaviour, cache keys, expiry and error reporting are unchanged.
 - The conversion-quality selector remains planned but is not yet implemented. It must not be treated as available until the GUI preference, persistent setting, AAC encoder path, codec validation, manual/Lidarr propagation and tests are committed together.
 - No GitHub Actions workflow was triggered.
+
+
+## Conversion Quality selector implementation (2026-12-28)
+
+- Added the GUI **Conversion Quality** dropdown with **AAC M4A 400 kbps** as the default and **ALAC M4A** as the lossless alternative.
+- The selected value is saved under the application's per-user data directory in conversion-quality.json and restored on the next launch. Invalid or missing settings safely fall back to AAC 400 kbps.
+- The same selection is captured and passed into both manual album processing and the Lidarr import worker. Existing M4A files are not re-encoded; the setting affects FLAC conversion only.
+- Extended the existing FLAC conversion path rather than creating a second pipeline. AAC uses FFmpeg's AAC encoder at 400 kbps; ALAC retains the existing lossless encoder.
+- FFprobe now checks the actual output codec against the selected quality (AAC or ALAC), in addition to the existing duration, sample-rate, channel-count and embedded-cover checks. The existing album-wide validation gate remains in place: no FLAC source is deleted until every converted track has validated.
+- Added tests for AAC command settings, AAC codec validation/source retention on mismatch, and saved preference default/load/save/fallback behaviour.
+- The code has been committed to feature/lidarr-integration. Local Windows validation is pending; do not treat the feature as accepted until the user pulls it, runs the full zero-skip test suite, and confirms the GUI displays and remembers the selection. Then perform one disposable album acceptance for each output quality before the next Lidarr-triggered album test.
+- No GitHub Actions workflow was triggered.
+
