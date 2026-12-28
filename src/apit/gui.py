@@ -515,7 +515,6 @@ def main(*, wake_on_start: bool = False) -> None:
         # Resume approves only the jobs currently in the deferred queue.
         # It does not grant blanket consent for imports arriving later.
         lidarr_auto_approved_folders.update(lidarr_pending_imports)
-        lidarr_queue_consent["granted"] = False
         refresh_pending_lidarr_view()
         start_lidarr_import_worker()
 
@@ -743,10 +742,9 @@ def main(*, wake_on_start: bool = False) -> None:
     lidarr_pending_store = LidarrPendingQueueStore()
     lidarr_active_folders: set[str] = set()
     lidarr_import_worker = {"active": False}
-    # "granted" means the user explicitly chose Resume for the entire deferred
-    # queue. Fresh imports have separate, per-album consent so they can never
+    # Fresh imports have separate, per-album consent so they can never
     # accidentally release older deferred jobs.
-    lidarr_queue_consent = {"granted": False, "prompt_pending": False}
+    lidarr_queue_consent = {"prompt_pending": False}
     lidarr_auto_approved_folders: set[str] = set()
     lidarr_new_imports_waiting: set[str] = set()
     lidarr_wake_startup_pending = bool(wake_on_start)
@@ -787,16 +785,20 @@ def main(*, wake_on_start: bool = False) -> None:
             )
         count = len(pending)
         if count:
-            pending_lidarr_status.set(
-                f"{count} album(s) are waiting. Nothing will start until you choose Resume."
-                if not lidarr_queue_consent["granted"]
-                else f"{count} album(s) are waiting in the FIFO queue."
-            )
+            if lidarr_auto_approved_folders:
+                pending_lidarr_status.set(
+                    f"{len(lidarr_auto_approved_folders)} new album(s) approved for processing; "
+                    "previously deferred albums remain queued."
+                )
+            else:
+                pending_lidarr_status.set(
+                    f"{count} album(s) are waiting. Nothing will start until you choose Resume."
+                )
         else:
             pending_lidarr_status.set("No pending Lidarr albums.")
         can_resume = (
             count > 0
-            and not lidarr_queue_consent["granted"]
+            and not lidarr_auto_approved_folders
             and not lidarr_import_worker["active"]
         )
         pending_resume_button.configure(            state="normal" if can_resume else "disabled"
@@ -889,7 +891,7 @@ def main(*, wake_on_start: bool = False) -> None:
 
     def start_lidarr_import_worker() -> None:
         if (
-            (not lidarr_queue_consent["granted"] and not lidarr_auto_approved_folders)
+            not lidarr_auto_approved_folders
             or running
             or lidarr_import_worker["active"]
             or not lidarr_pending_imports
@@ -954,8 +956,6 @@ def main(*, wake_on_start: bool = False) -> None:
                     lidarr_cancelled_event_ids.update(imported_album.event_ids)
                     lidarr_pending_imports[folder_key] = imported_album
                     save_pending_lidarr_queue()
-                    lidarr_queue_consent["granted"] = False
-                    lidarr_auto_approved_folders.clear()
                     lidarr_auto_approved_folders.clear()
                     if monitor is not None:
                         monitor.retry_import(imported_album)
