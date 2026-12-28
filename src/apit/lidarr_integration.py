@@ -54,17 +54,6 @@ def _album_folder_from_event(environment: dict[str, str]) -> Path:
     return next(iter(parents))
 
 
-def _track_snapshot(paths: list[Path]) -> tuple[tuple[str, int, int, int], ...]:
-    """Return file identity, size and timestamps used to detect ongoing album writes."""
-    snapshot = []
-    for path in paths:
-        stat = path.stat()
-        snapshot.append(
-            (str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-        )
-    return tuple(sorted(snapshot))
-
-
 def _tag_value_signature(value):
     """Return a stable, lightweight representation of a Mutagen tag value."""
     if value is None or isinstance(value, (str, int, float, bool)):
@@ -131,6 +120,7 @@ def _album_file_snapshot(folder: Path) -> tuple:
         raise ValueError(f"No files were found in the imported album folder: {folder}")
     return tuple(snapshot)
 
+
 def _wait_for_album_quiet_period(
     paths: list[Path],
     *,
@@ -161,6 +151,19 @@ def _wait_for_album_quiet_period(
         if previous_snapshot is None:
             previous_snapshot = snapshot
             quiet_since = now
+            for entry in snapshot:
+                if len(entry) > 4 and (
+                    entry[4] == ("unreadable-audio-metadata",)
+                    or (
+                        isinstance(entry[4], tuple)
+                        and entry[4]
+                        and entry[4][0] == "metadata-read-error"
+                    )
+                ):
+                    output_fn(
+                        f"Could not inspect embedded tags in {Path(entry[0]).name}; "
+                        "file size and timestamps will still be monitored."
+                    )
             output_fn(
                 f"Monitoring every track’s embedded metadata and album files; processing will begin after "
                 f"{quiet_seconds:g} uninterrupted seconds."
