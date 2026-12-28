@@ -498,7 +498,6 @@ def main(*, wake_on_start: bool = False) -> None:
         start_lidarr_import_worker()
 
     resume_lidarr_button.configure(command=resume_lidarr_queue)
-    pending_resume_button.configure(command=resume_lidarr_queue)
 
     preview_button.configure(command=lambda: start(preview_only=True))
     process_button.configure(command=lambda: start(preview_only=False))
@@ -551,6 +550,7 @@ def main(*, wake_on_start: bool = False) -> None:
         state="disabled",
     )
     pending_resume_button.pack(anchor="e", pady=(8, 0))
+    pending_resume_button.configure(command=resume_lidarr_queue)
 
     # Keep the entire Lidarr page reachable on shorter windows and smaller displays.
     # The log can grow, but it must never push the script path or setup guidance off-screen.
