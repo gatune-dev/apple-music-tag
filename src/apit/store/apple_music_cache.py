@@ -50,7 +50,11 @@ def prune_apple_music_cache(*, now: float | None = None) -> int:
                 entry.unlink()
                 removed += 1
         except OSError as error:
-            logging.warning("Could not clean Apple Music cache entry %s: %s", entry.name, error)
+            logging.warning(
+                "Could not clean Apple Music cache entry %s: %s",
+                entry.name,
+                error,
+            )
     return removed
 
 
@@ -127,7 +131,8 @@ def get_bytes(
                 and content_path.stat().st_size > 0
             ):
                 logging.info("Using cached Apple Music %s resource.", namespace)
-                return content_path.read_bytes(), str(metadata.get("content_type") or "")
+                content_type = str(metadata.get("content_type") or "")
+                return content_path.read_bytes(), content_type
     except (OSError, json.JSONDecodeError):
         pass
     content, content_type = fetch()
@@ -136,7 +141,11 @@ def get_bytes(
     try:
         _atomic_write(content_path, content)
         metadata = json.dumps(
-            {"namespace": namespace, "identity": identity, "content_type": content_type},
+            {
+                "namespace": namespace,
+                "identity": identity,
+                "content_type": content_type,
+            },
             ensure_ascii=False,
         ).encode("utf-8")
         _atomic_write(metadata_path, metadata)
@@ -169,7 +178,9 @@ def load_cached_bytes(namespace: str, identity: str) -> bytes | None:
 def save_cached_bytes(namespace: str, identity: str, content: bytes) -> None:
     """Atomically store a validated binary resource under its stable identity."""
     if not isinstance(content, bytes) or len(content) < 1024:
-        raise ValueError("Refusing to cache an empty or undersized Apple Music resource.")
+        raise ValueError(
+            "Refusing to cache an empty or undersized Apple Music resource."
+        )
     _maintain()
     content_path, metadata_path = _paths(namespace, identity, "bin")
     _atomic_write(content_path, content)
