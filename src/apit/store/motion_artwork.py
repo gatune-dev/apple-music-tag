@@ -776,6 +776,9 @@ def create_animated_cover(
     cached_video = load_cached_bytes("motion-artwork", cache_identity)
     if cached_video is None:
         legacy_video = _legacy_source_video_cache_path(album_id, storefront)
+        temporary_source = source_path.with_name(
+            f".{source_path.name}.legacy-cache-tmp"
+        )
         try:
             if (
                 legacy_video.is_file()
@@ -784,9 +787,6 @@ def create_animated_cover(
                 <= 30 * 24 * 60 * 60
             ):
                 legacy_bytes = legacy_video.read_bytes()
-                temporary_source = source_path.with_name(
-                    f".{source_path.name}.legacy-cache-tmp"
-                )
                 temporary_source.write_bytes(legacy_bytes)
                 _validate_source_video(ffprobe_path, ffmpeg_path, temporary_source)
                 if not source_path.exists():
