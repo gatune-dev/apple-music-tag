@@ -1,5 +1,11 @@
 # Project Status
 
+## Windows validation — artist-tag writer/readback safeguard
+
+- User pulled commit `fcba2df` and ran the complete suite on Windows 11 / Python 3.13: **450 passed, 10 skipped, 0 failed** in 2.64 seconds.
+- The explicit invariant requiring standard `ARTIST` and structured `ARTISTS` contributor values to match exactly in content and order is covered by the passing suite.
+- This remains automated verification; a real album write/readback and live Lidarr consent acceptance are separate end-to-end milestones. No CI workflow was triggered.
+
 ## Latest artist-tag writer/readback safeguard
 
 - Reviewed the final metadata write and independent readback paths. MP3 writes multi-value standard `ARTIST` frames and the `ARTISTS` TXXX field; M4A writes multi-value `©ART` values and a single freeform `ARTISTS` atom containing each contributor as a separate data value.
