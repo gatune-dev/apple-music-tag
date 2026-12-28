@@ -428,13 +428,26 @@ def main(*, wake_on_start: bool = False) -> None:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    resume_lidarr_button.configure(
-        command=lambda: (
-            lidarr_queue_consent.update(granted=True),
-            resume_lidarr_button.configure(state="disabled"),
-            start_lidarr_import_worker(),
-        )
-    )
+    def resume_lidarr_queue() -> None:
+        # Rebuild from the pending album records so a cancelled job is resumed
+        # explicitly and FIFO order remains based on the original import times.
+        while True:
+            try:
+                lidarr_pending_queue.get_nowait()
+            except queue.Empty:
+                break
+        for imported_album in order_imports_fifo(
+            tuple(lidarr_pending_imports.values())
+        ):
+            folder_key = str(
+                imported_album.track_paths[0].parent.resolve()
+            ).casefold()
+            lidarr_pending_queue.put(folder_key)
+        lidarr_queue_consent["granted"] = True
+        resume_lidarr_button.configure(state="disabled")
+        start_lidarr_import_worker()
+
+    resume_lidarr_button.configure(command=resume_lidarr_queue)
 
     preview_button.configure(command=lambda: start(preview_only=True))
     process_button.configure(command=lambda: start(preview_only=False))
@@ -711,6 +724,9 @@ def main(*, wake_on_start: bool = False) -> None:
 
         def worker() -> None:
             while True:
+                if not lidarr_queue_consent["granted"]:
+                    events.put(("lidarr_import_worker_idle",))
+                    return
                 try:
                     folder_key = lidarr_pending_queue.get_nowait()
                 except queue.Empty:
@@ -752,6 +768,8 @@ def main(*, wake_on_start: bool = False) -> None:
                 except InterruptedError as error:
                     monitor = lidarr_monitor_runtime.get("monitor")
                     lidarr_cancelled_event_ids.update(imported_album.event_ids)
+                    lidarr_pending_imports[folder_key] = imported_album
+                    lidarr_queue_consent["granted"] = False
                     if monitor is not None:
                         monitor.retry_import(imported_album)
                     events.put(("lidarr_import_cancelled", imported_album, str(error)))
