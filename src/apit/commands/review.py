@@ -341,28 +341,43 @@ def _deduplicate_credit_names(names: list[str], artist_ids: list[str]) -> list[s
     return result
 
 
-def _composite_artist_credit_covers(display: str, artists: list[str]) -> bool:
-    """Return whether every structured name appears as an ordered complete span."""
-    normalized_display = _normalize_artist_credit(display)
-    cursor = 0
-    for artist in artists:
-        name = _normalize_artist_credit(artist)
-        if not name:
+def _compact_artist_credit(value: str) -> str:
+    """Remove presentation joiners while retaining the artist-name characters."""
+    import re
+
+    value = re.sub(r"\\b(?:feat(?:uring)?|ft)\\.?\\b", "", value, flags=re.IGNORECASE)
+    return "".join(character for character in value.casefold() if character.isalnum())
+
+
+def _composite_artist_credit_matches_subset(display: str, artists: list[str]) -> bool:
+    """Match a display credit to an ordered subset of known complete artist names.
+
+    Separators such as ampersands are presentation only. Matching whole known
+    names means an artist whose actual name contains an ampersand (for example
+    "Chase & Status") remains one identity and is never blindly split.
+    """
+    from functools import lru_cache
+
+    target = _compact_artist_credit(display)
+    names = [_compact_artist_credit(name) for name in artists]
+    if not target or not names or any(not name for name in names):
+        return False
+
+    @lru_cache(maxsize=None)
+    def match(artist_index: int, offset: int, matched: bool) -> bool:
+        if offset == len(target):
+            return matched
+        if artist_index >= len(names):
             return False
-        start = normalized_display.find(name, cursor)
-        while start >= 0:
-            end = start + len(name)
-            left_boundary = start == 0 or not normalized_display[start - 1].isalnum()
-            right_boundary = (
-                end == len(normalized_display) or not normalized_display[end].isalnum()
-            )
-            if left_boundary and right_boundary:
-                break
-            start = normalized_display.find(name, start + 1)
-        if start < 0:
-            return False
-        cursor = start + len(name)
-    return True
+        # A display credit may omit later featured/contributing artists.
+        if match(artist_index + 1, offset, matched):
+            return True
+        name = names[artist_index]
+        return target.startswith(name, offset) and match(
+            artist_index + 1, offset + len(name), True
+        )
+
+    return match(0, 0, False)
 
 
 def _apply_artist_tag_policy(
@@ -394,24 +409,27 @@ def _apply_artist_tag_policy(
         if len(artists) < 2:
             continue
 
-        apple_artist = _normalize_artist_credit(song.artist)
-        if apple_artist and _composite_artist_credit_covers(song.artist, artists):
-            # Preserve a complete composite display credit byte-for-byte as supplied.
-            continue
-
-        first_artist = _normalize_artist_credit(artists[0])
-        if apple_artist and apple_artist == first_artist:
-            # A single display name cannot disambiguate two distinct identities
-            # that happen to share the same credited name.
-            if (
-                sum(_normalize_artist_credit(name) == first_artist for name in artists)
-                > 1
-            ):
-                raise ValueError(
-                    f"{track_label} has multiple distinct artist identities "
-                    f"named {artists[0]!r}, but its ARTIST display credit is ambiguous. "
-                    "Review the artist credits before writing; existing files are unchanged."
+        apple_artist = _compact_artist_credit(song.artist)
+        if apple_artist and _composite_artist_credit_matches_subset(song.artist, artists):
+            # Every contributor is written individually in both ARTIST and
+            # ARTISTS. The display credit may legitimately omit featured names.
+            duplicate_names = [
+                name for name in artists
+                if sum(_compact_artist_credit(other) == _compact_artist_credit(name)
+                       for other in artists) > 1
+            ]
+            if duplicate_names:
+                occurrences = sum(
+                    1 for name in duplicate_names
+                    if _compact_artist_credit(name) in apple_artist
                 )
+                if occurrences < len(duplicate_names):
+                    raise ValueError(
+                        f"{track_label} has distinct artist identities sharing "
+                        f"the same credited name {duplicate_names[0]!r}, but its "
+                        "ARTIST display credit cannot distinguish them. Review "
+                        "the credits before writing; existing files are unchanged."
+                    )
             song.artist_values = artists
             updated += 1
             continue
