@@ -921,7 +921,7 @@ def _stage_tag_and_publish(
             zip(actions, planned_renames, strict=True), start=1
         ):
             _raise_if_cancelled(cancel_event)
-            staged_folder = staged_root / f"{index:03d}"}
+            staged_folder = staged_root / f"{index:03d}"
             staged_folder.mkdir(parents=True)
             staged_file = staged_folder / original.name
             shutil.copy2(original, staged_file)
