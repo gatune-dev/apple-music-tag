@@ -223,11 +223,36 @@ class LidarrMonitorState:
                     continue
         return cursor, processed
 
-    def save(self, cursor: datetime, processed_event_ids: set[int]) -> None:
+    def load_ready(self) -> set[int]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, OSError, json.JSONDecodeError):
+            return set()
+        if not isinstance(data, dict):
+            return set()
+        values = data.get("ready_event_ids", [])
+        if not isinstance(values, list):
+            return set()
+        ready: set[int] = set()
+        for value in values:
+            try:
+                ready.add(int(value))
+            except (TypeError, ValueError):
+                continue
+        return ready
+
+    def save(
+        self,
+        cursor: datetime,
+        processed_event_ids: set[int],
+        ready_event_ids: set[int] | None = None,
+    ) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        ready = self.load_ready() if ready_event_ids is None else ready_event_ids
         payload = {
             "last_successful_poll": cursor.astimezone(timezone.utc).isoformat(),
             "processed_event_ids": sorted(processed_event_ids)[-MAX_REMEMBERED_EVENT_IDS:],
+            "ready_event_ids": sorted(ready)[-MAX_REMEMBERED_EVENT_IDS:],
         }
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         temporary.write_text(
@@ -324,18 +349,36 @@ class LidarrHistoryMonitor:
             cursor = now
         return LidarrPollResult(tuple(imports), ignored, cursor.isoformat())
 
+    def is_import_ready(self, imported_album: LidarrAlbumImport) -> bool:
+        """Return whether any event in this album import already passed the quiet gate."""
+        with self._lock:
+            return bool(set(imported_album.event_ids) & self.state.load_ready())
+
+    def mark_import_ready(self, imported_album: LidarrAlbumImport) -> None:
+        """Persist the completed quiet gate so cancellation/restart cannot repeat it."""
+        with self._lock:
+            cursor, processed = self.state.load()
+            ready = self.state.load_ready()
+            ready.update(imported_album.event_ids)
+            now = self.clock().astimezone(timezone.utc)
+            if cursor is None:
+                cursor = now - self.initial_lookback
+            self.state.save(cursor, processed, ready)
+
     def acknowledge_import(self, imported_album: LidarrAlbumImport) -> None:
         """Persist a terminal processing result so the same Lidarr event is not repeated."""
         with self._lock:
             cursor, processed = self.state.load()
             processed.update(imported_album.event_ids)
+            ready = self.state.load_ready()
+            ready.difference_update(imported_album.event_ids)
             self._inflight_ids.difference_update(imported_album.event_ids)
             now = self.clock().astimezone(timezone.utc)
             if not self._inflight_ids and not self._unresolved_album:
                 cursor = now
             if cursor is None:
                 cursor = now - self.initial_lookback
-            self.state.save(cursor, processed)
+            self.state.save(cursor, processed, ready)
 
     def retry_import(self, imported_album: LidarrAlbumImport) -> None:
         """Make an import discoverable again after a temporary readiness timeout."""
