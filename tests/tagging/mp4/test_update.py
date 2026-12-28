@@ -479,8 +479,6 @@ def test_real_m4a_roundtrip_is_readable_by_ffprobe(test_song: Song, tmp_path):
     ffprobe = resolve_executable("ffprobe")
     assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
 
-            "FFmpeg and FFprobe are required for the real-M4A integration test."
-        )
 
     path = tmp_path / "synthetic-roundtrip.m4a"
     subprocess.run(  # noqa: S603 - executable is resolved from PATH; arguments are fixed.
