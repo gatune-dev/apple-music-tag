@@ -176,7 +176,7 @@ def _wait_for_album_quiet_period(
             final_snapshot = _album_file_snapshot(folder)
             if final_snapshot == previous_snapshot:
                 output_fn(
-                    f"No track metadata or album files changed for {quiet_seconds:g} seconds; 
+                    f"No track metadata or album files changed for {quiet_seconds:g} seconds; "
                     "Nova Tag processing may begin."
                 )
                 return
