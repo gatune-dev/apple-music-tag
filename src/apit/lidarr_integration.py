@@ -179,6 +179,8 @@ def process_imported_album(
     output_fn=print,
     progress_fn=None,
     cancel_event=None,
+    skip_quiet_period: bool = False,
+    ready_callback=None,
 ):
     """Run the album quiet-period gate and shared review engine for an API import."""
     paths = [Path(path) for path in track_paths]
@@ -196,17 +198,25 @@ def process_imported_album(
             "Imported tracks are in more than one folder. Refusing to guess the album folder."
         )
     folder = next(iter(parents))
-    start_delay, quiet_seconds, poll_interval, timeout = _settle_settings({})
-    _wait_for_album_quiet_period(
-        paths,
-        start_delay=start_delay,
-        quiet_seconds=quiet_seconds,
-        album_folder=folder,
-        poll_interval=poll_interval,
-        timeout=timeout,
-        output_fn=output_fn,
-        cancel_event=cancel_event,
-    )
+    if skip_quiet_period:
+        output_fn(
+            "The three-second album quiet check already passed for this Lidarr import; "
+            "it will not be repeated."
+        )
+    else:
+        start_delay, quiet_seconds, poll_interval, timeout = _settle_settings({})
+        _wait_for_album_quiet_period(
+            paths,
+            start_delay=start_delay,
+            quiet_seconds=quiet_seconds,
+            album_folder=folder,
+            poll_interval=poll_interval,
+            timeout=timeout,
+            output_fn=output_fn,
+            cancel_event=cancel_event,
+        )
+        if ready_callback is not None:
+            ready_callback()
     _selected, result = review_album(
         folder,
         interactive=interactive,
