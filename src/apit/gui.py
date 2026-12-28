@@ -579,7 +579,7 @@ def main(*, wake_on_start: bool = False) -> None:
     )
     pending_lidarr_list.pack(fill="x")
     pending_resume_button = ttk.Button(
-        pending_lidarr_frame,
+        pending_lidarr_panel,
         text="Resume pending albums",
         state="disabled",
     )
