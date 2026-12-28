@@ -451,4 +451,39 @@ def test_track_tag_snapshot_does_not_require_musicbrainz_fields(monkeypatch, tmp
 
     assert {key for key, _value in snapshot} == {"title", "artist"}
 
+def test_quiet_timer_restarts_when_embedded_track_tags_change(
+    monkeypatch, tmp_path
+):
+    track = tmp_path / "01 - One.flac"
+    track.write_bytes(b"unchanged audio file")
+    old_tags = (("title", ("text", ("Old title",))),)
+    new_tags = (("title", ("text", ("New title",))),)
+    snapshots = iter([
+        (("track", old_tags),),
+        (("track", old_tags),),
+        (("track", new_tags),),
+        (("track", new_tags),),
+        (("track", new_tags),),
+        (("track", new_tags),),
+        (("track", new_tags),),
+    ])
+    monkeypatch.setattr(
+        lidarr_integration, "_album_file_snapshot", lambda folder: next(snapshots)
+    )
+    clock = [0.0]
+    lidarr_integration._wait_for_album_quiet_period(
+        [track],
+        album_folder=tmp_path,
+        start_delay=0,
+        quiet_seconds=3,
+        poll_interval=1,
+        timeout=10,
+        monotonic=lambda: clock[0],
+        sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        output_fn=lambda message: None,
+    )
+
+    assert clock[0] == 5
+
+
 
