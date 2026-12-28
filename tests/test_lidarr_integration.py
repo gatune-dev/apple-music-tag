@@ -93,7 +93,11 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
         calls.append(("wait", paths, kwargs))
 
     monkeypatch.setattr(lidarr_integration, "review_album", fake_review)
-    monkeypatch.setattr(lidarr_integration, "_wait_for_musicbrainz_tags", lambda *args, **kwargs: calls.append(("musicbrainz", args, kwargs)))
+    monkeypatch.setattr(
+        lidarr_integration,
+        "_wait_for_musicbrainz_tags",
+        lambda *args, **kwargs: calls.append(("musicbrainz", args, kwargs)),
+    )
     monkeypatch.setattr(lidarr_integration, "_wait_for_album_quiet_period", fake_wait)
 
     result = lidarr_integration.main(
@@ -108,9 +112,9 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
     assert calls[1][0] == "wait"
     assert calls[1][1] == [track]
     assert calls[1][2]["start_delay"] == 0.0
-    assert calls[0][2]["quiet_seconds"] == 3.0
-    assert calls[0][2]["poll_interval"] == 1.0
-    assert calls[0][2]["album_folder"] == tmp_path
+    assert calls[1][2]["quiet_seconds"] == 3.0
+    assert calls[1][2]["poll_interval"] == 1.0
+    assert calls[1][2]["album_folder"] == tmp_path
     assert calls[2][0] == "review"
     assert calls[2][1] == tmp_path
     assert calls[2][2]["interactive"] is False
@@ -121,7 +125,11 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
 ):
     track = tmp_path / "01 - One.m4a"
     track.touch()
-    monkeypatch.setattr(lidarr_integration, "_wait_for_musicbrainz_tags", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        lidarr_integration,
+        "_wait_for_musicbrainz_tags",
+        lambda *args, **kwargs: None,
+    )
     monkeypatch.setattr(
         lidarr_integration, "_wait_for_album_quiet_period", lambda *args, **kwargs: None
     )
