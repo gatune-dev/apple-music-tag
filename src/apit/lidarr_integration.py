@@ -94,30 +94,36 @@ def _track_tag_snapshot(path: Path) -> tuple:
     return tuple(sorted(values, key=lambda item: item[0].casefold()))
 
 
-def _album_musicbrainz_tag_status(paths: list[Path] | tuple[Path, ...]) -> tuple[bool, tuple[str, ...]]:
-    """Report whether any imported track contains a MusicBrainz tag.
+def _album_musicbrainz_tag_status(
+    paths: list[Path] | tuple[Path, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return tracks missing any MusicBrainz field and tracks we cannot inspect.
 
-    MusicBrainz identifiers are optional metadata indicators, not a per-track
-    completeness requirement. A single matching field on any track is enough.
+    No particular MusicBrainz field is required. Each audio file passes when
+    its embedded tag map contains at least one key whose name includes
+    "musicbrainz", regardless of the identifier type or value.
     """
     from mutagen import File as MutagenFile
 
-    found = False
+    missing = []
     unreadable = []
     for path in paths:
+        path = Path(path)
         try:
             audio = MutagenFile(path, easy=False)
         except Exception:
-            unreadable.append(Path(path).name)
+            unreadable.append(path.name)
             continue
         if audio is None:
-            unreadable.append(Path(path).name)
+            unreadable.append(path.name)
             continue
         tags = getattr(audio, "tags", None)
-        if tags and any("musicbrainz" in str(key).casefold() for key in tags):
-            found = True
-            break
-    return found, tuple(unreadable)
+        has_musicbrainz = bool(
+            tags and any("musicbrainz" in str(key).casefold() for key in tags)
+        )
+        if not has_musicbrainz:
+            missing.append(path.name)
+    return tuple(missing), tuple(unreadable)
 
 
 def _album_file_snapshot(folder: Path) -> tuple:
@@ -302,24 +308,55 @@ def process_imported_album(
         if ready_callback is not None:
             ready_callback()
     if interactive and confirm_missing_musicbrainz_fn is not None:
-        has_musicbrainz_tags, unreadable_tracks = _album_musicbrainz_tag_status(paths)
-        if not has_musicbrainz_tags:
+        # Inspect every supported audio file in the album folder, not only the
+        # subset of paths reported by an individual Lidarr import event.
+        audio_extensions = {".mp3", ".m4a", ".flac"}
+        album_audio_paths = sorted(
+            path
+            for path in folder.rglob("*")
+            if path.is_file() and path.suffix.casefold() in audio_extensions
+        )
+        missing_tracks, unreadable_tracks = _album_musicbrainz_tag_status(
+            album_audio_paths
+        )
+        if missing_tracks or unreadable_tracks:
+            output_fn(
+                "MusicBrainz tag verification: "
+                f"{len(missing_tracks)} track(s) have no MusicBrainz fields."
+            )
+            if missing_tracks:
+                output_fn(
+                    "Tracks with no MusicBrainz fields: "
+                    + ", ".join(missing_tracks)
+                )
+            if unreadable_tracks:
+                output_fn(
+                    "Tracks whose embedded tags could not be inspected: "
+                    + ", ".join(unreadable_tracks)
+                )
             message = (
-                "MusicBrainz tags haven't been found in any track in this album. "
+                "MusicBrainz tags were not found in every audio file in this album. "
+                "Ideally, every track should contain at least one MusicBrainz tag. "
+                "The GUI log lists files with missing or unreadable tags. "
                 "Do you want to continue with Apple Music processing?"
             )
-            if unreadable_tracks:
-                message += (
-                    "\n\nNova Tag could not inspect: "
-                    + ", ".join(unreadable_tracks)
-                    + ". No MusicBrainz tags were found in the tracks it could inspect."
+            if missing_tracks:
+                message += "\n\nNo MusicBrainz fields found:\n" + "\n".join(
+                    missing_tracks
                 )
-            output_fn("No MusicBrainz tags were found anywhere in the imported album.")
+            if unreadable_tracks:
+                message += "\n\nCould not inspect:\n" + "\n".join(
+                    unreadable_tracks
+                )
             if not confirm_missing_musicbrainz_fn(message):
                 raise InterruptedError(
-                    "Processing was cancelled because no MusicBrainz tags were found."
+                    "Processing was cancelled because some tracks have missing or "
+                    "unreadable MusicBrainz tags."
                 )
-            output_fn("User confirmed continuing without MusicBrainz tags.")
+            output_fn(
+                "User confirmed continuing despite missing or unreadable "
+                "MusicBrainz tags."
+            )
     _selected, result = review_album(
         folder,
         interactive=interactive,
