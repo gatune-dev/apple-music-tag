@@ -8,7 +8,7 @@
 - The persisted queue is independent of Lidarr's polling cursor/event deduplication state. This prevents a user-deferred album from depending solely on the next history poll to reappear.
 - Restyled the Home-screen pending panel, label frame, status text, list selection and Resume button to use Nova Tag's dark theme.
 - Added focused tests for queue round-trip/FIFO ordering, clearing completed pending state, corrupt-file handling and invalid-record tolerance.
-- This implementation batch is committed on `feature/lidarr-integration` (latest commit `aee1663`). The previous local validation result remains **440 passed, 10 skipped**; the new queue persistence/theme changes have not yet been run locally. No GitHub Actions workflow was triggered.
+- This implementation batch is committed on `feature/lidarr-integration` (final GUI implementation commit `aee1663`). The previous local validation result remains **440 passed, 10 skipped**; the new queue persistence/theme changes have not yet been run locally. No GitHub Actions workflow was triggered.
 
 
 **Project:** Nova Tag  
