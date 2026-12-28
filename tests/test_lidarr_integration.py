@@ -93,7 +93,7 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
         calls.append(("wait", paths, kwargs))
 
     monkeypatch.setattr(lidarr_integration, "review_album", fake_review)
-    monkeypatch.setattr(lidarr_integration, "_wait_for_musicbrainz_tags", fake_wait)
+    monkeypatch.setattr(lidarr_integration, "_wait_for_album_quiet_period", fake_wait)
 
     result = lidarr_integration.main(
         {
@@ -120,7 +120,7 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
     track = tmp_path / "01 - One.m4a"
     track.touch()
     monkeypatch.setattr(
-        lidarr_integration, "_wait_for_musicbrainz_tags", lambda *args, **kwargs: None
+        lidarr_integration, "_wait_for_album_quiet_period", lambda *args, **kwargs: None
     )
     monkeypatch.setattr(
         lidarr_integration,
@@ -166,7 +166,7 @@ def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, 
     def fake_sleep(seconds):
         clock[0] += seconds
 
-    lidarr_integration._wait_for_musicbrainz_tags(
+    lidarr_integration._wait_for_album_quiet_period(
         [track],
         album_folder=tmp_path,
         start_delay=0,
@@ -221,47 +221,40 @@ def test_lidarr_gate_uses_three_second_quiet_period_and_one_second_polls():
 
 
 
-def test_musicbrainz_gate_requires_all_tracks_to_have_album_and_track_ids(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-    import mutagen
+def test_quiet_gate_does_not_require_musicbrainz_ids(monkeypatch, tmp_path):
+    track = tmp_path / "01 - One.flac"
+    track.write_bytes(b"audio without MusicBrainz tags")
+    clock = [0.0]
+    snapshots = iter([(("track", 1),)] * 5)
+    monkeypatch.setattr(lidarr_integration, "_album_file_snapshot", lambda folder: next(snapshots))
 
-    first = tmp_path / "01 - One.m4a"
-    second = tmp_path / "02 - Two.m4a"
-    first.touch()
-    second.touch()
-    tagged = {
-        str(first): {"MusicBrainz Album Id": ["album"], "MusicBrainz Track Id": ["track-1"]},
-        str(second): {"MusicBrainz Album Id": ["album"]},
-    }
-    monkeypatch.setattr(
-        mutagen, "File",
-        lambda path: SimpleNamespace(tags=tagged[str(path)]),
+    def fake_sleep(seconds):
+        clock[0] += seconds
+
+    lidarr_integration._wait_for_album_quiet_period(
+        [track], album_folder=tmp_path, start_delay=0, quiet_seconds=3,
+        poll_interval=1, timeout=10, monotonic=lambda: clock[0],
+        sleep=fake_sleep, output_fn=lambda message: None,
     )
-
-    ready, missing = lidarr_integration._musicbrainz_tag_status([first, second])
-
-    assert ready is False
-    assert missing == [second.name]
+    assert clock[0] == 3
 
 
-def test_musicbrainz_gate_accepts_all_tracks_with_both_ids(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-    import mutagen
 
-    tracks = [tmp_path / "01.m4a", tmp_path / "02.m4a"]
-    tagged = {
-        str(path): {
-            "MusicBrainz Album Id": ["album"],
-            "MusicBrainz Track Id": [f"track-{index}"],
-        }
-        for index, path in enumerate(tracks)
-    }
-    monkeypatch.setattr(
-        mutagen, "File",
-        lambda path: SimpleNamespace(tags=tagged[str(path)]),
+def test_quiet_gate_uses_file_stability_only(monkeypatch, tmp_path):
+    tracks = [tmp_path / "01.flac", tmp_path / "02.flac"]
+    for path in tracks:
+        path.write_bytes(b"not tagged")
+    snapshots = iter([(("one", 1), ("two", 1))] * 4)
+    monkeypatch.setattr(lidarr_integration, "_album_file_snapshot", lambda folder: next(snapshots))
+    clock = [0.0]
+    lidarr_integration._wait_for_album_quiet_period(
+        tracks, album_folder=tmp_path, start_delay=0, quiet_seconds=3,
+        poll_interval=1, timeout=10, monotonic=lambda: clock[0],
+        sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        output_fn=lambda message: None,
     )
+    assert clock[0] == 3
 
-    assert lidarr_integration._musicbrainz_tag_status(tracks) == (True, [])
 
 
 def test_process_imported_album_uses_the_shared_review_engine(monkeypatch, tmp_path):
@@ -271,7 +264,7 @@ def test_process_imported_album_uses_the_shared_review_engine(monkeypatch, tmp_p
 
     monkeypatch.setattr(
         lidarr_integration,
-        "_wait_for_musicbrainz_tags",
+        "_wait_for_album_quiet_period",
         lambda paths, **kwargs: calls.append(("wait", paths, kwargs)),
     )
     monkeypatch.setattr(
