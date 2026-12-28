@@ -1181,7 +1181,10 @@ def main(*, wake_on_start: bool = False) -> None:
                     browse_button.configure(state="normal")
                     if error_text is not None:
                         status_value.set("Automatic processing failed. See the processing log.")
-                        append_log("Automatic Lidarr processing failed. This import event is acknowledged and will not be retried automatically.")
+                        append_log(
+                            "Automatic Lidarr processing failed. This import event "
+                            "is acknowledged and will not be retried automatically."
+                        )
                     elif result is CommandResult.SUCCESS:
                         status_value.set("Lidarr album completed successfully.")
                         append_log("Automatic Lidarr processing completed successfully.")
@@ -1190,7 +1193,10 @@ def main(*, wake_on_start: bool = False) -> None:
                         append_log("Automatic processing stopped safely: manual edition review is required.")
                     else:
                         status_value.set("Lidarr album processing failed; see the log.")
-                        append_log(f"Automatic processing returned: {result}. This import event is terminal; no automatic retry will occur.")
+                        append_log(
+                            f"Automatic processing returned: {result}. This import "
+                            "event is terminal; no automatic retry will occur."
+                        )
                     if error_text is not None:
                         append_lidarr_log(
                             f"Automatic processing failed for Lidarr album {imported_album.album_id}."
@@ -1206,7 +1212,8 @@ def main(*, wake_on_start: bool = False) -> None:
                         )
                     else:
                         append_lidarr_log(
-                            f"Lidarr album {imported_album.album_id} finished with result: {result}. No automatic retry will occur."
+                            f"Lidarr album {imported_album.album_id} finished with "
+                            f"result: {result}. No automatic retry will occur."
                         )
                 elif event[0] == "lidarr_import_worker_idle":
                     lidarr_import_worker["active"] = False
