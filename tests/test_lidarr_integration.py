@@ -183,6 +183,31 @@ def test_post_tag_quiet_timer_restarts_when_any_album_file_changes(monkeypatch, 
     assert clock[0] == 4
 
 
+def test_quiet_gate_can_be_cancelled_before_processing(monkeypatch, tmp_path):
+    import threading
+
+    track = tmp_path / "01.flac"
+    track.write_bytes(b"audio")
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    try:
+        lidarr_integration._wait_for_album_quiet_period(
+            [track],
+            album_folder=tmp_path,
+            start_delay=0,
+            quiet_seconds=3,
+            poll_interval=1,
+            timeout=10,
+            cancel_event=cancel_event,
+            output_fn=lambda message: None,
+        )
+    except InterruptedError as error:
+        assert "cancelled" in str(error).casefold()
+    else:
+        raise AssertionError("Expected the quiet-period wait to be cancelled")
+
+
 def test_album_snapshot_includes_every_file_and_nested_folder(tmp_path):
     track = tmp_path / "01 - One.m4a"
     artwork = tmp_path / "cover.jpg"
