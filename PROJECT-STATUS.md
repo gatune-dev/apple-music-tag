@@ -283,3 +283,11 @@ Keep GitHub activity to the minimum needed. Batch source updates, avoid unnecess
 - The sole failure was a stale FFprobe assertion in the real M4A round-trip test. The test assumed FFprobe always returns only the first value of a multi-value MP4 atom; the user's installed FFprobe correctly returned both values joined with semicolons. The independent atom-level assertions already verify the full ordered values.
 - Updated the FFprobe assertion to accept both documented output shapes (first value only or semicolon-joined values), retaining the strict atom-level verification of every artist and genre value. Commit: `b58d08f`.
 - Awaiting one rerun of the full local suite. No GitHub Actions workflow was triggered.
+
+
+## Zero-skip test suite verified (2026-12-28)
+
+- User reran the standard Windows/Python 3.13 test suite after the FFprobe compatibility correction: **460 passed, 0 failed, 0 skipped** in 3.60 seconds.
+- The GUI source syntax compilation had also passed in the preceding user run.
+- Next acceptance step: launch `Start_Nova_Tag.bat` and confirm the GUI opens without a traceback. After that, manually process the current Avicii staging/test album as planned. Do not start the next Lidarr-triggered automatic album test until the manual album run is reviewed.
+- No GitHub Actions workflow was triggered.
