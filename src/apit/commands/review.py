@@ -467,11 +467,24 @@ def _id3_txxx_values(tags, description: str) -> list[str]:
     ]
 
 
+def _validate_artist_contributor_values(song) -> None:
+    """Require the standard ARTIST and structured ARTISTS lists to agree."""
+    expected_artist_values = song.artist_values or [song.artist]
+    expected_artists = song.artists or [song.artist]
+    if expected_artist_values != expected_artists:
+        raise ValueError(
+            "ARTIST and ARTISTS contributor values differ: "
+            f"ARTIST={expected_artist_values!r}, ARTISTS={expected_artists!r}. "
+            "Every contributing artist must be written individually, in the same order."
+        )
+
+
 def _verify_mp3_metadata(action: TagAction) -> dict[str, list[str]]:
     """Reopen an MP3 and verify every metadata field Nova Tag writes."""
     song = action.song
     if song is None:
         raise ValueError("MP3 metadata verification has no Song model.")
+    _validate_artist_contributor_values(song)
     audio = MP3(action.file)
     tags = audio.tags
     if tags is None:
@@ -563,6 +576,7 @@ def _verify_mp4_metadata(action: TagAction) -> dict[str, list[str]]:
         raise ValueError(
             f"Unsupported audio format for metadata verification: {action.file.suffix}"
         )
+    _validate_artist_contributor_values(song)
     # Inspect serialized ItemList payloads directly. This parser is independent
     # of Mutagen, the library used to write the tags.
     raw_atoms = read_item_list_data_atoms(action.file)
