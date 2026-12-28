@@ -64,10 +64,12 @@ def test_read_logs_created_since_returns_new_timestamped_backups(tmp_path):
 
 def test_read_appended_log_returns_only_new_output(tmp_path):
     path = tmp_path / "20261227_120000_123_Lidarr-Custom-Script.log"
-    path.write_text("previous run\n", encoding="utf-8")
+    # This helper reads raw appended bytes, so keep the fixture's line endings
+    # explicit and platform-independent instead of translating them via text I/O.
+    path.write_bytes(b"previous run\n")
     offset = path.stat().st_size
-    with path.open("a", encoding="utf-8") as log_file:
-        log_file.write("new run\nPython traceback\n")
+    with path.open("ab") as log_file:
+        log_file.write(b"new run\nPython traceback\n")
     assert read_appended_log(path, offset) == "new run\nPython traceback\n"
 
 
