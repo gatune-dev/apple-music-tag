@@ -801,13 +801,15 @@ def main(*, wake_on_start: bool = False) -> None:
             and not lidarr_auto_approved_folders
             and not lidarr_import_worker["active"]
         )
-        pending_resume_button.configure(            state="normal" if can_resume else "disabled"
+        pending_resume_button.configure(
+            state="normal" if can_resume else "disabled"
         )
         resume_lidarr_button.configure(
             state="normal" if can_resume else "disabled"
         )
 
-    def start_lidarr_monitor(connection) -> None:        current = lidarr_monitor_runtime.get("monitor")
+    def start_lidarr_monitor(connection) -> None:
+        current = lidarr_monitor_runtime.get("monitor")
         if current is not None and current.connection == connection:
             return
         old_stop = lidarr_monitor_runtime.get("stop")
@@ -1188,7 +1190,8 @@ def main(*, wake_on_start: bool = False) -> None:
                     events.put(("lidarr_setup_result", setup, None))
                     return
                 events.put(("lidarr_setup_registered", setup))
-                success, message = test_lidarr_custom_script(                    connection, setup.notification_id
+                success, message = test_lidarr_custom_script(
+                    connection, setup.notification_id
                 )
                 events.put(("lidarr_setup_tested", setup.notification_id, success, message))
                 if not success:
