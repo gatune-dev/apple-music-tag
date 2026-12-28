@@ -1,6 +1,6 @@
 from pathlib import Path
 import json
-import shutil
+
 import subprocess
 from typing import ClassVar
 
@@ -20,6 +20,7 @@ from apit.store.album_search import (
 from apit.store.audio_conversion import ConversionResult
 from apit.store.processing_state import ProcessingStateStore
 from apit.types import DiscNumber, TrackNumber
+from apit.store.dependencies import resolve_executable
 
 
 def _sample_result(folder: Path):
@@ -1390,10 +1391,10 @@ def test_mp4_metadata_verification_rejects_missing_year_and_combined_genre(
 def test_real_m4a_write_is_verified_from_raw_atoms_and_independent_ffprobe(
     tmp_path,
 ):
-    ffmpeg = shutil.which("ffmpeg")
-    ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
-        pytest.skip("FFmpeg and FFprobe are required for the real-M4A integration test")
+    ffmpeg = resolve_executable("ffmpeg")
+    ffprobe = resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+
 
     from mutagen.mp4 import MP4, MP4FreeForm
 
