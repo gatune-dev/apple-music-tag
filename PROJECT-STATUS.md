@@ -1,5 +1,14 @@
 # Project Status
 
+## Latest implementation — complete individual contributor tags
+
+- Updated artist-credit reconciliation so an existing display credit may match an ordered subset of the structured MusicBrainz artist identities. This handles cases such as `Sustance & Visages` when MusicBrainz identifies `Sustance`, `Visages`, and an additional collaborator `Phoebe Freya`.
+- Matching is against complete known artist names after removing presentation separators; ampersands inside an actual artist name (for example `Chase & Status`) are not blindly split.
+- Every structured contributing artist is now assigned as an individual value to both `ARTIST` and `ARTISTS`. A collaborator present in `ARTISTS` but omitted from the original display `ARTIST` is therefore included in both output fields.
+- Ambiguous repeated identities with the same credited name still require a display credit that distinguishes each occurrence. Unmatched display names still stop the write before any source file is modified.
+- Added regression coverage for partial display credits with additional contributors, full composite expansion, ampersands inside artist names, same-name distinct MusicBrainz identities, and genuinely unmatched display credits.
+- Changes are committed on `feature/lidarr-integration`; local Windows validation is pending. No GitHub Actions were triggered.
+
 ## Latest implementation — context-aware Lidarr processing consent
 
 - Corrected the consent model to distinguish a fresh Lidarr-triggered launch from a new import arriving in an already-open Nova Tag session.
