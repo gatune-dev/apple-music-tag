@@ -1629,3 +1629,18 @@ def test_mid_album_metadata_failure_keeps_every_original_audio_file_unchanged(
     assert not (tmp_path / "01 - One Updated.m4a").exists()
     assert not (tmp_path / "02 - Two Updated.m4a").exists()
     assert not list(tmp_path.parent.glob(".novatag-*"))
+
+
+def test_review_album_honours_pre_requested_cancellation(monkeypatch, tmp_path):
+    import threading
+
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    def unexpected_discovery(*args, **kwargs):
+        raise AssertionError("Album discovery must not start after cancellation.")
+
+    monkeypatch.setattr(review, "discover_album_editions", unexpected_discovery)
+
+    with pytest.raises(InterruptedError, match="cancelled"):
+        review.review_album(tmp_path, cancel_event=cancel_event)
