@@ -1,4 +1,4 @@
-"""Verified FLAC-to-ALAC conversion used after edition approval."""
+"""Verified FLAC-to-M4A conversion used after edition approval."""
 
 from __future__ import annotations
 
@@ -99,13 +99,18 @@ def convert_flac_to_alac(
     ffmpeg: str | None = None,
     ffprobe: str | None = None,
     cancel_event=None,
+    conversion_quality: str = "alac",
 ) -> list[ConversionResult]:
-    """Convert FLAC files to ALAC M4A, preserving and validating embedded cover art.
+    """Convert FLAC files to AAC 400 kbps or ALAC M4A with validated cover art.
 
     All executable and destination checks happen before the first conversion.
     Each temporary output is probed before it is atomically moved into place.
     Original FLAC files are deleted only after every requested conversion validates.
     """
+    quality = str(conversion_quality).strip().casefold()
+    if quality not in {"aac_400", "alac"}:
+        raise ValueError("Conversion quality must be 'aac_400' or 'alac'.")
+    expected_codec = "aac" if quality == "aac_400" else "alac"
     sources = [path for path in files if path.suffix.casefold() == ".flac"]
     if not sources:
         return []
@@ -199,7 +204,11 @@ def convert_flac_to_alac(
             ]
             if cover_streams:
                 command.extend(["-map", f"0:{cover_streams[0]['index']}"])
-            command.extend(["-map_metadata", "0", "-c:a", "alac"])
+            command.extend(["-map_metadata", "0"])
+            if quality == "aac_400":
+                command.extend(["-c:a", "aac", "-b:a", "400k"])
+            else:
+                command.extend(["-c:a", "alac"])
             if cover_streams:
                 # FLAC cover art is already an image stream; copy it without re-encoding.
                 command.extend(["-c:v", "copy", "-disposition:v:0", "attached_pic"])
@@ -249,9 +258,9 @@ def convert_flac_to_alac(
             output_audio = [
                 stream for stream in streams if stream.get("codec_type") == "audio"
             ]
-            if not output_audio or output_audio[0].get("codec_name") != "alac":
+            if not output_audio or output_audio[0].get("codec_name") != expected_codec:
                 _raise_conversion_error(
-                    f"Converted file did not validate as ALAC: {source.name}"
+                    f"Converted file did not validate as {expected_codec.upper()}: {source.name}"
                 )
             stream = output_audio[0]
             duration = float(metadata.get("format", {}).get("duration", 0))
