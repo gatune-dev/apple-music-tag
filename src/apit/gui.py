@@ -339,7 +339,11 @@ def main(*, wake_on_start: bool = False) -> None:
         arrowcolor="#e8eaed",
     )
     folder_value = tk.StringVar()
-    conversion_quality_value = tk.StringVar(value=_load_conversion_quality())
+    conversion_quality_value = tk.StringVar(
+        value="AAC M4A 400 kbps"
+        if _load_conversion_quality() == "aac_400"
+        else "ALAC M4A"
+    )
     status_value = tk.StringVar(value="Choose a folder containing one album.")
     events: queue.Queue[tuple] = queue.Queue()
     single_instance.start_listener(
@@ -410,7 +414,6 @@ def main(*, wake_on_start: bool = False) -> None:
         width=22,
     )
     quality_selector.pack(side="left", padx=(10, 0))
-    quality_selector.current(0 if conversion_quality_value.get() == "aac_400" else 1)
     log_frame = ttk.Frame(frame)
     log_frame.pack(fill="both", expand=True)
     log = tk.Text(
@@ -451,7 +454,6 @@ def main(*, wake_on_start: bool = False) -> None:
 
     def save_conversion_quality(_event=None) -> None:
         selected = "aac_400" if quality_selector.current() == 0 else "alac"
-        conversion_quality_value.set(selected)
         try:
             _save_conversion_quality(selected)
         except OSError as error:
@@ -541,7 +543,11 @@ def main(*, wake_on_start: bool = False) -> None:
             "Preparing read-only preview…" if preview_only else "Processing album…"
         )
         label = "Preview" if preview_only else "Processing"
-        selected_conversion_quality = conversion_quality_value.get()
+        selected_conversion_quality = (
+            "aac_400"
+            if conversion_quality_value.get() == "AAC M4A 400 kbps"
+            else "alac"
+        )
         append_log(f"\n--- {label} album: {folder} ---")
 
         def worker() -> None:
@@ -969,7 +975,11 @@ def main(*, wake_on_start: bool = False) -> None:
         ):
             return
         lidarr_import_worker["active"] = True
-        selected_conversion_quality = conversion_quality_value.get()
+        selected_conversion_quality = (
+            "aac_400"
+            if conversion_quality_value.get() == "AAC M4A 400 kbps"
+            else "alac"
+        )
 
         def worker() -> None:
             while True:
