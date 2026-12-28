@@ -44,9 +44,9 @@ def test_recovered_lidarr_imports_require_explicit_user_consent():
     assert 'lidarr_queue_consent = {"prompt_pending": False}' in source
     assert 'elif event[0] == "lidarr_restored_queue_consent_required":' in source
     assert 'messagebox.askyesno(' in source
-    assert "Choose No to leave them queued" in source
     assert "Resume queued Lidarr albums" in source
     assert "Previously deferred album(s) were restored" in source
+    assert 'status_value.set("Previously deferred Lidarr albums remain queued.")' in source
 
 
 def test_manual_and_automatic_processing_expose_cancellation():
