@@ -761,9 +761,6 @@ def main(*, wake_on_start: bool = False) -> None:
         ).casefold()
         lidarr_pending_imports[restored_key] = restored_import
         lidarr_pending_queue.put(restored_key)
-    if lidarr_pending_imports:
-        lidarr_queue_consent["prompt_pending"] = True
-
     def save_pending_lidarr_queue() -> None:
         try:
             lidarr_pending_store.save(tuple(lidarr_pending_imports.values()))
@@ -1231,7 +1228,7 @@ def main(*, wake_on_start: bool = False) -> None:
     if lidarr_pending_imports:
         events.put(("lidarr_restored_queue_consent_required", len(lidarr_pending_imports)))
     def poll() -> None:
-        nonlocal running
+        nonlocal running, lidarr_wake_startup_pending
         try:
             while True:
                 event = events.get_nowait()
