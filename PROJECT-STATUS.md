@@ -11,7 +11,7 @@
 - User pulled commit `7b50f9b` and ran the complete Windows/Python 3.13 test suite: **432 passed, 10 skipped, 0 failed** in 2.26 seconds. This includes the focused Lidarr tests and the rest of the repository regression suite. The one Windows newline-normalisation test issue was fixed in the test fixture using explicit byte writes; production log-reading behaviour was unchanged.
 - No GitHub Actions workflow was triggered. The local full-suite result is the current validation baseline.
 - User confirmed the startup consent prompt appeared for Lidarr album 1029 and selected **No**. Nova Tag did not start processing. This verifies the explicit-consent gate on the live Windows installation.
-- The Home screen now exposes deferred imports by artist/album, with a dedicated Resume button. The same FIFO queue and consent flag back both Resume controls; declining consent leaves the items listed and idle.
+- The Home screen now includes a deferred-import panel showing artist, album and Lidarr album ID, plus a dedicated Resume button. The same FIFO queue and consent flag back both Resume controls; declining consent leaves the items listed and idle. Two GUI source regression tests were added; they still need to run in the user's Windows checkout.
 
 ## Latest Lidarr readiness, consent and cancellation work — 2026-12-28
 
@@ -148,9 +148,9 @@ These are engineering estimates, not elapsed calendar time. User-led testing and
 
 ## Next objectives
 
-1. Launch `Start_Nova_Tag.bat`; confirm the GUI opens, automatic authenticated Lidarr connection succeeds, and the 30-second history/log monitoring starts without blocking the interface.
-2. Inspect the GUI's pending-import consent behaviour and visible Resume control; do not approve or process any real pending album yet.
-3. Use **Install and test integration**. Confirm the scheduled task registers, the Lidarr service can trigger it, the existing GUI receives the wake signal, and Debug/Error output appears in the GUI.
+1. Pull the latest source and relaunch `Start_Nova_Tag.bat`. Confirm the Home screen lists the deferred album by artist/album and shows **Resume pending albums**; do not click Resume yet.
+2. Confirm the pending album remains idle after declining consent, and that the Resume control is visible and enabled. This validates queue visibility without starting a real album.
+3. Keep the existing successful Lidarr API, Custom Script and wake-task checks as accepted; next focus on event-history recovery, duplicate suppression and the full-folder three-second readiness gate.
 4. Verify event history and track-file lookup on the actual Lidarr instance, including duplicate suppression and restart recovery.
 5. On a disposable copy, confirm that the readiness monitor observes actual embedded metadata changes and proceeds after 3 seconds of stability without requiring any particular MusicBrainz fields.
 6. Only after all checks pass, explicitly invite the user to run one disposable test album through Lidarr.
