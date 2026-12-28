@@ -277,3 +277,77 @@ def test_real_flac_conversion_preserves_original_release_date_and_year(tmp_path)
     raw_tags = read_item_list_text_values(results[0].output)
     assert raw_tags["----:com.apple.iTunes:ORIGINALDATE"] == ["2019-05-31"]
     assert raw_tags["----:com.apple.iTunes:ORIGINALYEAR"] == ["2019"]
+
+
+def test_flac_conversion_to_aac_400_validates_codec_and_bitrate(tmp_path, monkeypatch):
+    source = tmp_path / "track.flac"
+    source.write_bytes(b"flac placeholder")
+    monkeypatch.setattr(
+        audio_conversion, "_preserve_original_release_tags", lambda *args: None
+    )
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[0] == "ffmpeg":
+            Path(args[-1]).write_bytes(b"m4a placeholder")
+            return SimpleNamespace(stdout="")
+        is_source = str(source) in args
+        codec = "flac" if is_source else "aac"
+        data = {
+            "streams": [{
+                "index": 0,
+                "codec_type": "audio",
+                "codec_name": codec,
+                "sample_rate": "44100",
+                "channels": 2,
+                "disposition": {"attached_pic": 0},
+            }],
+            "format": {"duration": "180.0"},
+        }
+        return SimpleNamespace(stdout=json.dumps(data))
+
+    monkeypatch.setattr("apit.store.audio_conversion.subprocess.run", fake_run)
+    results = audio_conversion.convert_flac_to_alac(
+        [source], ffmpeg="ffmpeg", ffprobe="ffprobe", conversion_quality="aac_400"
+    )
+
+    assert len(results) == 1
+    assert results[0].output.exists()
+    assert not source.exists()
+    ffmpeg_args = calls[1]
+    assert ffmpeg_args[ffmpeg_args.index("-c:a") + 1] == "aac"
+    assert ffmpeg_args[ffmpeg_args.index("-b:a") + 1] == "400k"
+
+
+def test_aac_conversion_codec_mismatch_retains_original_flac(tmp_path, monkeypatch):
+    source = tmp_path / "track.flac"
+    source.write_bytes(b"flac placeholder")
+    monkeypatch.setattr(
+        audio_conversion, "_preserve_original_release_tags", lambda *args: None
+    )
+
+    def fake_run(args, **kwargs):
+        if args[0] == "ffmpeg":
+            Path(args[-1]).write_bytes(b"m4a placeholder")
+            return SimpleNamespace(stdout="")
+        data = {
+            "streams": [{
+                "index": 0,
+                "codec_type": "audio",
+                "codec_name": "flac" if str(source) in args else "alac",
+                "sample_rate": "44100",
+                "channels": 2,
+                "disposition": {"attached_pic": 0},
+            }],
+            "format": {"duration": "180.0"},
+        }
+        return SimpleNamespace(stdout=json.dumps(data))
+
+    monkeypatch.setattr("apit.store.audio_conversion.subprocess.run", fake_run)
+    with pytest.raises(RuntimeError, match="did not validate as AAC"):
+        audio_conversion.convert_flac_to_alac(
+            [source], ffmpeg="ffmpeg", ffprobe="ffprobe", conversion_quality="aac_400"
+        )
+    assert source.exists()
+    assert not source.with_suffix(".m4a").exists()
