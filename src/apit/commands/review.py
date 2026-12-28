@@ -1091,7 +1091,8 @@ def review_album(
     *,
     input_fn=input,
     output_fn=print,
-    converter=convert_flac_to_alac,
+    converter=None,
+    conversion_quality: str = "alac",
     interactive: bool = True,
     state_store: ProcessingStateStore | None = None,
     force: bool = False,
@@ -1427,14 +1428,24 @@ def review_album(
     conversions: list[ConversionResult] = []
     if flac_files:
         output_fn(
-            f"Converting {len(flac_files)} FLAC track(s) to ALAC before metadata tagging."
+            f"Converting {len(flac_files)} FLAC track(s) to "
+            f"{'AAC M4A 400 kbps' if conversion_quality == 'aac_400' else 'ALAC M4A'} "
+            "before metadata tagging."
         )
         try:
-            conversions = (
-                converter(flac_files, cancel_event=cancel_event)
-                if cancel_event is not None
-                else converter(flac_files)
-            )
+            active_converter = converter or convert_flac_to_alac
+            if converter is None:
+                conversions = active_converter(
+                    flac_files,
+                    cancel_event=cancel_event,
+                    conversion_quality=conversion_quality,
+                )
+            else:
+                conversions = (
+                    active_converter(flac_files, cancel_event=cancel_event)
+                    if cancel_event is not None
+                    else active_converter(flac_files)
+                )
         except InterruptedError:
             raise
         except Exception as error:
