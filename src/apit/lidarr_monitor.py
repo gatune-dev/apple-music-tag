@@ -97,16 +97,27 @@ class LidarrPendingQueueStore:
                     continue
                 try:
                     album_id = int(item["album_id"])
+                    raw_paths = item["track_paths"]
+                    raw_event_ids = item["event_ids"]
+                    if not isinstance(raw_paths, list) or not isinstance(raw_event_ids, list):
+                        continue
                     paths = tuple(
-                        Path(value) for value in item["track_paths"]
+                        Path(value) for value in raw_paths
                         if isinstance(value, str) and value.strip()
                     )
-                    event_ids = tuple(sorted({
-                        int(value) for value in item["event_ids"]
-                        if int(value) > 0
-                    }))
-                    latest = str(item["latest_event_date"])
-                    first = str(item.get("first_event_date") or latest)
+                    event_ids_set = set()
+                    for value in raw_event_ids:
+                        try:
+                            event_id = int(value)
+                        except (TypeError, ValueError):
+                            continue
+                        if event_id > 0:
+                            event_ids_set.add(event_id)
+                    event_ids = tuple(sorted(event_ids_set))
+                    latest = item["latest_event_date"]
+                    first = item.get("first_event_date") or latest
+                    if not isinstance(latest, str) or not isinstance(first, str):
+                        continue
                 except (KeyError, TypeError, ValueError):
                     continue
                 if album_id <= 0 or not paths or not event_ids:
