@@ -1,5 +1,12 @@
 # Project Status
 
+## Latest test correction — approved FIFO worker assertion
+
+- The user's Windows run after the previous correction reported 448 passed, 10 skipped and one failed.
+- The remaining failure was a stale GUI source assertion expecting the worker to test whether the raw pending queue was empty. The worker now derives its next jobs from the explicitly approved-folder set using `order_approved_imports_fifo`.
+- Updated the regression assertion to verify the approved FIFO selection and empty-approved-set exit path instead. No production code change was required.
+- Committed on `feature/lidarr-integration`; the full Windows suite needs one final rerun. No GitHub Actions workflow was triggered.
+
 ## Latest correction — artist joiner and Lidarr consent regression tests
 
 - Fixed the featured-artist normalizer so it removes the literal words `feat`, `featuring` and `ft` before comparing compact artist identities. The previous over-escaped regular expression left `feat` in the comparison string and incorrectly rejected `Chase & Status feat. Suku`.
