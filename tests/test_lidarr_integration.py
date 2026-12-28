@@ -93,6 +93,7 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
         calls.append(("wait", paths, kwargs))
 
     monkeypatch.setattr(lidarr_integration, "review_album", fake_review)
+    monkeypatch.setattr(lidarr_integration, "_wait_for_musicbrainz_tags", lambda *args, **kwargs: calls.append(("musicbrainz", args, kwargs)))
     monkeypatch.setattr(lidarr_integration, "_wait_for_album_quiet_period", fake_wait)
 
     result = lidarr_integration.main(
@@ -103,15 +104,16 @@ def test_lidarr_import_event_waits_for_stable_tracks_before_review(
     )
 
     assert result == 3
-    assert calls[0][0] == "wait"
-    assert calls[0][1] == [track]
-    assert calls[0][2]["start_delay"] == 0.0
+    assert calls[0][0] == "musicbrainz"
+    assert calls[1][0] == "wait"
+    assert calls[1][1] == [track]
+    assert calls[1][2]["start_delay"] == 0.0
     assert calls[0][2]["quiet_seconds"] == 3.0
     assert calls[0][2]["poll_interval"] == 1.0
     assert calls[0][2]["album_folder"] == tmp_path
-    assert calls[1][0] == "review"
-    assert calls[1][1] == tmp_path
-    assert calls[1][2]["interactive"] is False
+    assert calls[2][0] == "review"
+    assert calls[2][1] == tmp_path
+    assert calls[2][2]["interactive"] is False
 
 
 def test_uppercase_windows_event_and_track_path_keys_are_normalized(
@@ -119,6 +121,7 @@ def test_uppercase_windows_event_and_track_path_keys_are_normalized(
 ):
     track = tmp_path / "01 - One.m4a"
     track.touch()
+    monkeypatch.setattr(lidarr_integration, "_wait_for_musicbrainz_tags", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         lidarr_integration, "_wait_for_album_quiet_period", lambda *args, **kwargs: None
     )
@@ -306,3 +309,125 @@ def test_process_imported_album_uses_the_shared_review_engine(monkeypatch, tmp_p
     assert calls[0][0] == "wait"
     assert calls[1][0] == "review"
     assert calls[1][2]["interactive"] is True
+
+
+
+def test_flac_musicbrainz_keys_from_mp3tag_screenshot_are_recognised(monkeypatch, tmp_path):
+    track = tmp_path / "05 - Problematic.flac"
+    track.touch()
+
+    class FakeAudio:
+        tags = {
+            "MUSICBRAINZ_ALBUMID": ["bd62f737-7a39-4a68-a678-04fc45ba8475"],
+            "MUSICBRAINZ_TRACKID": ["2e5ae44a-b9df-4acf-b3be-694fdb36ce6c"],
+            "MUSICBRAINZ_ARTISTID": ["a8461b83-f3a2-416e-8f66-919a8016c7d4"],
+            "MUSICBRAINZ_ALBUMARTISTID": ["a8461b83-f3a2-416e-8f66-919a8016c7d4"],
+            "MUSICBRAINZ_RELEASEGROUPID": ["65b22859-103c-4c8b-bd03-2080d76c6d98"],
+            "MUSICBRAINZ_RELEASETRACKID": ["ede159e9-c26f-46b9-bcd6-264f2eb7340d"],
+        }
+
+    monkeypatch.setattr(lidarr_integration, "MutagenFile", lambda path, easy=False: FakeAudio())
+
+    assert lidarr_integration._musicbrainz_ids_present(track)
+    assert lidarr_integration._missing_musicbrainz_tracks([track]) == ()
+
+
+def test_musicbrainz_id_detection_supports_mp4_freeform_and_id3_txxx(monkeypatch, tmp_path):
+    mp4 = tmp_path / "01 - MP4.m4a"
+    mp3 = tmp_path / "02 - ID3.mp3"
+    mp4.touch()
+    mp3.touch()
+
+    class FakeId3Text:
+        def __init__(self, desc, text):
+            self.desc = desc
+            self.text = [text]
+
+    class FakeAudio:
+        def __init__(self, tags):
+            self.tags = tags
+
+    def fake_file(path, easy=False):
+        if path.suffix == ".m4a":
+            return FakeAudio({
+                "----:com.apple.iTunes:MusicBrainz Album Id": [b"album-id"],
+                "----:com.apple.iTunes:MusicBrainz Track Id": [b"track-id"],
+            })
+        return FakeAudio({
+            "TXXX:MusicBrainz Album Id": FakeId3Text("MusicBrainz Album Id", ["album-id"]),
+            "TXXX:MusicBrainz Track Id": FakeId3Text("MusicBrainz Track Id", ["track-id"]),
+        })
+
+    monkeypatch.setattr(lidarr_integration, "MutagenFile", fake_file)
+
+    assert lidarr_integration._musicbrainz_ids_present(mp4)
+    assert lidarr_integration._musicbrainz_ids_present(mp3)
+
+
+def test_musicbrainz_gate_reports_exact_tracks_missing_required_ids(monkeypatch, tmp_path):
+    first = tmp_path / "01 - Tagged.flac"
+    second = tmp_path / "02 - Missing.flac"
+    first.touch()
+    second.touch()
+
+    class FakeAudio:
+        def __init__(self, tagged):
+            self.tags = (
+                {"MUSICBRAINZ_ALBUMID": ["album"], "MUSICBRAINZ_TRACKID": ["track"]}
+                if tagged else {"ARTIST": ["Example"]}
+            )
+
+    monkeypatch.setattr(
+        lidarr_integration,
+        "MutagenFile",
+        lambda path, easy=False: FakeAudio(path == first),
+    )
+
+    assert lidarr_integration._missing_musicbrainz_tracks([first, second]) == (second,)
+
+
+def test_musicbrainz_gate_is_bounded_and_names_missing_tracks(monkeypatch, tmp_path):
+    import pytest
+
+    track = tmp_path / "08 - Missing.flac"
+    track.touch()
+    class FakeAudio:
+        tags = {"ARTIST": ["Example"]}
+    monkeypatch.setattr(lidarr_integration, "MutagenFile", lambda path, easy=False: FakeAudio())
+    clock = [0.0]
+    messages = []
+
+    with pytest.raises(TimeoutError, match="08 - Missing.flac"):
+        lidarr_integration._wait_for_musicbrainz_tags(
+            [track], timeout=2, poll_interval=1,
+            monotonic=lambda: clock[0],
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+            output_fn=messages.append,
+        )
+    assert clock[0] == 2
+    assert any("08 - Missing.flac" in message for message in messages)
+
+
+def test_imported_album_checks_musicbrainz_before_three_second_quiet_gate(monkeypatch, tmp_path):
+    track = tmp_path / "01 - One.flac"
+    track.touch()
+    calls = []
+
+    monkeypatch.setattr(
+        lidarr_integration, "_wait_for_musicbrainz_tags",
+        lambda paths, **kwargs: calls.append(("musicbrainz", tuple(paths))),
+    )
+    monkeypatch.setattr(
+        lidarr_integration, "_wait_for_album_quiet_period",
+        lambda paths, **kwargs: calls.append(("quiet", tuple(paths), kwargs["quiet_seconds"])),
+    )
+    monkeypatch.setattr(
+        lidarr_integration, "review_album",
+        lambda folder, **kwargs: (None, CommandResult.SUCCESS),
+    )
+
+    result = lidarr_integration.process_imported_album([track], output_fn=lambda line: None)
+
+    assert result is CommandResult.SUCCESS
+    assert calls[0] == ("musicbrainz", (track,))
+    assert calls[1] == ("quiet", (track,), 3.0)
