@@ -1,5 +1,11 @@
 # Project Status
 
+## Latest Windows validation — 2026-12-28
+
+- User pulled commit `5ea9f7a` and ran the complete suite on Windows 11 / Python 3.13: **449 passed, 10 skipped, 0 failed** in 2.57 seconds.
+- This validates the current artist-credit reconciliation, complete individual contributor tagging policy tests, and context-aware Lidarr consent/approved-FIFO queue regression tests.
+- No GitHub Actions workflow was triggered. Real-album artist tagging and the two live Lidarr consent paths remain to be accepted separately; no album test is being requested as part of this test-suite milestone.
+
 ## Latest test correction — approved FIFO worker assertion
 
 - The user's Windows run after the previous correction reported 448 passed, 10 skipped and one failed.
