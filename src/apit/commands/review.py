@@ -389,6 +389,13 @@ def _composite_artist_credit_matches_subset(display: str, artists: list[str]) ->
     return match(0, 0, False)
 
 
+def _composite_artist_credit_matches_all(display: str, artists: list[str]) -> bool:
+    """Return whether a display ARTIST contains every structured artist in order."""
+    target = _compact_artist_credit(display)
+    names = [_compact_artist_credit(name) for name in artists]
+    return bool(target and names and all(names) and target == "".join(names))
+
+
 def _artists_from_track_title(title: str) -> list[str]:
     """Extract explicit featured/remix artist names from a track title."""
     import re
@@ -468,6 +475,11 @@ def _apply_artist_tag_policy(
             continue
 
         apple_artist = _compact_artist_credit(song.artist)
+        if apple_artist and _composite_artist_credit_matches_all(song.artist, artists):
+            # Preserve a complete combined ARTIST display when ARTISTS already
+            # carries every contributor as an individual value.
+            song.artist_values = [song.artist]
+            continue
         if apple_artist and _composite_artist_credit_matches_subset(song.artist, artists):
             # Every contributor is written individually in both ARTIST and
             # ARTISTS. The display credit may legitimately omit featured names.
@@ -529,7 +541,10 @@ def _validate_artist_contributor_values(song) -> None:
     """Require the standard ARTIST and structured ARTISTS lists to agree."""
     expected_artist_values = song.artist_values or [song.artist]
     expected_artists = song.artists or [song.artist]
-    if expected_artist_values != expected_artists:
+    if expected_artist_values != expected_artists and not (
+        len(expected_artist_values) == 1
+        and _composite_artist_credit_matches_all(expected_artist_values[0], expected_artists)
+    ):
         raise ValueError(
             "ARTIST and ARTISTS contributor values differ: "
             f"ARTIST={expected_artist_values!r}, ARTISTS={expected_artists!r}. "
