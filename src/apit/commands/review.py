@@ -305,22 +305,31 @@ def _validate_artist_credits(
             else ""
         )
         track_label = f"Track {song.track_number}{source_name}"
+        title_credits = _artists_from_track_title(song.title)
+        combined_artists = list(song.artists)
+        known = {_normalize_artist_credit(name) for name in combined_artists}
+        for name in title_credits:
+            normalized = _normalize_artist_credit(name)
+            if normalized and normalized not in known:
+                combined_artists.append(name)
+                known.add(normalized)
         if (
             len(song.artists) == 1
             and song.artist.strip()
             and _normalize_artist_credit(song.artist)
             != _normalize_artist_credit(song.artists[0])
+            and not _composite_artist_credit_matches_subset(song.artist, combined_artists)
         ):
             raise ValueError(
                 f"{track_label} has display ARTIST {song.artist!r}, "
-                f"but only one structured artist identity is available "
-                f"({song.artists[0]!r}). The credit cannot be reconciled safely; "
+                f"but its structured and title-derived artist identities "
+                f"({combined_artists!r}) cannot reconcile the credit safely; "
                 "existing files are unchanged."
             )
         has_feature_credit = re.search(
             r"\b(?:feat(?:uring)?|ft)\.?\b", song.title, flags=re.IGNORECASE
         )
-        if has_feature_credit and len(song.artists) < 2:
+        if has_feature_credit and len(combined_artists) < 2:
             raise ValueError(
                 f"{track_label} ({song.title!r}) includes a featured "
                 "artist credit, but fewer than two individual artist identities "
