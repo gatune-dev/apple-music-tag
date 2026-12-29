@@ -47,6 +47,7 @@ def test_featured_artist_is_extracted_from_track_title():
 
 def test_remix_artist_is_extracted_from_track_title():
     assert _artists_from_track_title("Song (Artist 1 Remix)") == ["Artist 1"]
+    assert _artists_from_track_title("Song - Artist 2 Remix") == ["Artist 2"]
 
 
 def test_title_artist_is_appended_after_existing_catalogue_artists():
@@ -77,6 +78,36 @@ def test_title_artist_already_present_is_not_duplicated():
     _apply_artist_tag_policy([song], lambda _message: None)
     assert song.artists == ["JOYRYDE", "Roger Montgomery"]
 
+
+
+def test_complete_combined_artist_display_is_preserved_when_artists_are_complete():
+    from apit.commands.review import _validate_artist_contributor_values
+
+    song = SimpleNamespace(
+        title="Collaboration",
+        artist="Artist 1, Artist 2 & Artist 3",
+        artists=["Artist 1", "Artist 2", "Artist 3"],
+        artist_ids=[],
+        artist_values=[],
+        track_number=1,
+        album=SimpleNamespace(album_artists=[], album_artist_ids=[]),
+    )
+    _apply_artist_tag_policy([song], lambda _message: None)
+    assert song.artist_values == ["Artist 1, Artist 2 & Artist 3"]
+    assert song.artists == ["Artist 1", "Artist 2", "Artist 3"]
+    _validate_artist_contributor_values(song)
+
+
+def test_featured_artist_title_prevents_false_incomplete_credit_failure():
+    from apit.commands.review import _validate_artist_credits
+
+    song = SimpleNamespace(
+        title="Focus (feat. Roger Montgomery)",
+        artist="JOYRYDE",
+        artists=["JOYRYDE"],
+        track_number=7,
+    )
+    _validate_artist_credits([song])
 
 def test_musicbrainz_check_proceeds_immediately_when_every_track_is_tagged(
     monkeypatch, tmp_path
