@@ -449,7 +449,9 @@ def _validate_animation(
     ):
         raise RuntimeError("Animation frame timing changed during conversion.")
     if expected_fps is not None:
-        expected_fps_frames = round(expected_duration * expected_fps) if expected_duration else None
+        expected_fps_frames = (
+            round(expected_duration * expected_fps) if expected_duration else None
+        )
         if expected_fps_frames is not None and abs(frames - expected_fps_frames) > 1:
             raise RuntimeError(
                 f"Animation frame count at {expected_fps:g} FPS is unexpected "
@@ -523,7 +525,12 @@ def _convert_to_webp(
     unnecessary intermediate encodes, then a bounded upward adjustment can
     recover resolution when a smaller encode lands well below the target.
     """
+    probe_started = time.perf_counter()
     source_probe = _probe_video(ffprobe, source)
+    probe_elapsed = time.perf_counter() - probe_started
+    logging.getLogger(__name__).info(
+        "Probed animated artwork source in %.1f seconds.", probe_elapsed
+    )
     source_width, source_height = source_probe.get("width"), source_probe.get("height")
     if (
         not isinstance(source_width, int)
@@ -571,9 +578,7 @@ def _convert_to_webp(
     ) as temp_dir:
         temp_root = Path(temp_dir)
         for index in range(1, _WEBP_MAX_ATTEMPTS + 1):
-            width, height = _webp_dimensions(
-                source_width, source_height, current_edge
-            )
+            width, height = _webp_dimensions(source_width, source_height, current_edge)
             at_min_resolution = min(width, height) <= min(
                 _MIN_WEBP_SHORT_EDGE, source_width, source_height
             )
@@ -631,7 +636,9 @@ def _convert_to_webp(
             try:
                 _run_ffmpeg(command)
                 if not candidate.is_file():
-                    raise RuntimeError("The animated-cover encoder produced no output file.")
+                    raise RuntimeError(
+                        "The animated-cover encoder produced no output file."
+                    )
                 output_size = candidate.stat().st_size
                 # Validate animation integrity even for an oversized encode so
                 # size estimation is based only on a structurally valid result.
@@ -721,7 +728,7 @@ def _convert_to_webp(
                 if next_edge <= current_edge + 10:
                     break
                 reason = (
-                    f"output is below the { _WEBP_TARGET_BYTES / 1_000_000:.0f} MB "
+                    f"output is below the {_WEBP_TARGET_BYTES / 1_000_000:.0f} MB "
                     "target; testing a larger resolution to use more of the size budget"
                 )
                 current_edge = next_edge
@@ -731,16 +738,22 @@ def _convert_to_webp(
                     current_edge,
                     upper_oversized_edge or current_edge,
                 )
-                if (
-                    index == 1
-                    and output_size > _WEBP_AGGRESSIVE_FALLBACK_BYTES
-                ):
-                    current_edge = min(
-                        maximum_edge, _WEBP_AGGRESSIVE_FALLBACK_EDGE
+                if index == 1 and output_size > _WEBP_AGGRESSIVE_FALLBACK_BYTES:
+                    fallback_edge = min(maximum_edge, _WEBP_AGGRESSIVE_FALLBACK_EDGE)
+                    fallback_dimensions = _webp_dimensions(
+                        source_width, source_height, fallback_edge
                     )
+                    current_edge = fallback_edge
                     if source_fps is not None and source_fps > 24.5:
                         current_fps = _WEBP_FALLBACK_FPS
-                    previous_edge = maximum_edge
+                        previous_edge = maximum_edge
+                    elif fallback_dimensions == (width, height):
+                        # Some wide/tall sources already sit at the 640 px
+                        # short-edge floor; don't repeat an identical encode.
+                        quality = _WEBP_MIN_QUALITY
+                        previous_edge = current_edge
+                    else:
+                        previous_edge = maximum_edge
                     reason = (
                         f"first encode is over "
                         f"{_WEBP_AGGRESSIVE_FALLBACK_BYTES / 1_000_000:.0f} MB; "
@@ -748,7 +761,12 @@ def _convert_to_webp(
                         + (
                             f" and {_WEBP_FALLBACK_FPS} FPS"
                             if current_fps is not None
-                            else ""
+                            else (
+                                " and quality 75 because the source is already "
+                                "at the minimum short-edge resolution"
+                                if fallback_dimensions == (width, height)
+                                else ""
+                            )
                         )
                     )
                 elif at_min_resolution:
@@ -762,7 +780,7 @@ def _convert_to_webp(
                     estimated_edge = (
                         current_edge
                         * math.sqrt(_WEBP_TARGET_BYTES / output_size)
-                        * 0.90
+                        * 0.98
                     )
                     lower_steps = [
                         edge

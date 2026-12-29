@@ -100,11 +100,15 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
 
     def fake_run(command):
         commands.append(command)
-        output_size = motion_artwork._MAX_WEBP_BYTES if len(commands) == 1 else 19_000_000
+        output_size = (
+            motion_artwork._MAX_WEBP_BYTES if len(commands) == 1 else 19_000_000
+        )
         Path(command[-1]).write_bytes(b"x" * output_size)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
     assert len(commands) == 2
     first_scale = commands[0][commands[0].index("-vf") + 1]
@@ -112,7 +116,9 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
     assert "scale=1024:1024" in first_scale
     assert "scale=" in second_scale and second_scale != first_scale
     assert all(command[command.index("-quality") + 1] == "80" for command in commands)
-    assert all(command[command.index("-compression_level") + 1] == "2" for command in commands)
+    assert all(
+        command[command.index("-compression_level") + 1] == "2" for command in commands
+    )
     assert target.is_file() and target.stat().st_size == 19_000_000
     assert target.stat().st_size < motion_artwork._MAX_WEBP_BYTES
 
@@ -163,16 +169,11 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
     assert all(width <= 480 and height <= 320 for _, _, width, height in small)
 
 
-def test_way_oversized_first_encode_jumps_to_720_and_24fps(
-    monkeypatch, tmp_path
-):
+def test_way_oversized_first_encode_jumps_to_720_and_24fps(monkeypatch, tmp_path):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
     target = tmp_path / "cover-animated.webp"
-    frames = [
-        {"best_effort_timestamp_time": str(index / 30)}
-        for index in range(60)
-    ]
+    frames = [{"best_effort_timestamp_time": str(index / 30)} for index in range(60)]
     monkeypatch.setattr(
         motion_artwork,
         "_probe_video",
@@ -209,16 +210,11 @@ def test_way_oversized_first_encode_jumps_to_720_and_24fps(
     assert target.stat().st_size == 19_000_000
 
 
-def test_slightly_oversized_first_encode_does_not_reduce_fps(
-    monkeypatch, tmp_path
-):
+def test_slightly_oversized_first_encode_does_not_reduce_fps(monkeypatch, tmp_path):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
     target = tmp_path / "cover-animated.webp"
-    frames = [
-        {"best_effort_timestamp_time": str(index / 30)}
-        for index in range(61)
-    ]
+    frames = [{"best_effort_timestamp_time": str(index / 30)} for index in range(61)]
     monkeypatch.setattr(
         motion_artwork,
         "_probe_video",
@@ -244,8 +240,7 @@ def test_slightly_oversized_first_encode_does_not_reduce_fps(
 
     assert len(commands) == 2
     assert all(
-        not command[command.index("-vf") + 1].startswith("fps=")
-        for command in commands
+        not command[command.index("-vf") + 1].startswith("fps=") for command in commands
     )
     assert target.stat().st_size == 19_000_000
 
@@ -351,9 +346,7 @@ def test_landscape_source_uses_quality_75_after_reaching_640_short_edge(
 
     assert len(commands) == 2
     assert [int(c[c.index("-quality") + 1]) for c in commands] == [80, 75]
-    assert all(
-        "scale=1138:640" in c[c.index("-vf") + 1] for c in commands
-    )
+    assert all("scale=1138:640" in c[c.index("-vf") + 1] for c in commands)
     assert target.stat().st_size == 19_000_000
 
 
@@ -523,7 +516,9 @@ def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=
 def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     ffmpeg = motion_artwork.resolve_executable("ffmpeg")
     ffprobe = motion_artwork.resolve_executable("ffprobe")
-    assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    assert ffmpeg is not None and ffprobe is not None, (
+        "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    )
 
     source = tmp_path / "source.mp4"
     subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
@@ -559,6 +554,72 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     )
     assert info["width"] == 640
     assert info["height"] == 640
+
+
+def test_real_ffmpeg_encoder_can_reduce_to_24fps(tmp_path):
+    ffmpeg = motion_artwork.resolve_executable("ffmpeg")
+    ffprobe = motion_artwork.resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, (
+        "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    )
+
+    source = tmp_path / "source-30fps.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x640:rate=30:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    target = tmp_path / "cover-animated-24fps.webp"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            str(source),
+            "-vf",
+            "fps=24,scale=640:640:flags=bilinear",
+            "-fps_mode",
+            "passthrough",
+            "-loop",
+            "0",
+            "-c:v",
+            "libwebp_anim",
+            "-lossless",
+            "0",
+            "-quality",
+            "80",
+            "-compression_level",
+            "2",
+            str(target),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    info = motion_artwork._validate_animation(
+        target,
+        expected_duration=2.0,
+        expected_dimensions=(640, 640),
+        expected_fps=24,
+    )
+    assert len(info["frame_durations"]) in (47, 48, 49)
 
 
 def test_real_ffmpeg_encoder_preserves_non_square_webp_dimensions(tmp_path):
