@@ -337,17 +337,25 @@ def _validate_artist_credits(
             )
 
 
-def _deduplicate_credit_names(names: list[str], artist_ids: list[str]) -> list[str]:
-    """Deduplicate names only when a complete positional identity map exists."""
+def _deduplicate_credit_names_and_ids(
+    names: list[str], artist_ids: list[str]
+) -> tuple[list[str], list[str]]:
+    """Deduplicate repeated identities only when names and IDs align completely.
+
+    Partial or malformed ID lists are retained verbatim: removing an ID without
+    a positional name mapping could silently attach it to the wrong contributor.
+    """
     if len(names) != len(artist_ids) or not all(artist_ids):
-        return list(names)
+        return list(names), list(artist_ids)
     seen: set[str] = set()
-    result: list[str] = []
+    result_names: list[str] = []
+    result_ids: list[str] = []
     for name, artist_id in zip(names, artist_ids, strict=True):
         if artist_id not in seen:
-            result.append(name)
+            result_names.append(name)
+            result_ids.append(artist_id)
             seen.add(artist_id)
-    return result
+    return result_names, result_ids
 
 
 def _compact_artist_credit(value: str) -> str:
@@ -459,14 +467,17 @@ def _apply_artist_tag_policy(
         # The structured-credit parser already deduplicates repeated identities.
         # Do not deduplicate names here: distinct MusicBrainz IDs can share a name.
         raw_artists = [name.strip() for name in song.artists if name.strip()]
-        artists = _deduplicate_credit_names(raw_artists, song.artist_ids)
+        artists, artist_ids = _deduplicate_credit_names_and_ids(
+            raw_artists, song.artist_ids
+        )
         song.artists = artists
-        song.artist_ids = list(dict.fromkeys(song.artist_ids))
+        song.artist_ids = artist_ids
         raw_album_artists = list(song.album.album_artists)
-        song.album.album_artists = _deduplicate_credit_names(
+        album_artists, album_artist_ids = _deduplicate_credit_names_and_ids(
             raw_album_artists, song.album.album_artist_ids
         )
-        song.album.album_artist_ids = list(dict.fromkeys(song.album.album_artist_ids))
+        song.album.album_artists = album_artists
+        song.album.album_artist_ids = album_artist_ids
         # Add explicit contributor credits found in the title after catalogue credits.
         title_credits = _artists_from_track_title(song.title)
         known = {_normalize_artist_credit(name) for name in artists}
