@@ -5,7 +5,7 @@
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active development branch:** `feature/lidarr-integration`  
 **Latest source-code commit reviewed:** `32b503e` — Preserve MusicBrainz artist ID alignment during credit normalization  
-**Latest status-document commit:** `1b71740` — Document artist-credit policy and pending validation accurately
+**Status document:** Updated with the current artist-credit implementation and validation status
 
 Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. The track-title artist-credit rule and its regression coverage are updated; current-branch test execution and real-album confirmation remain pending. The portable Windows build remains deferred until the source and focused tests are complete.
 
