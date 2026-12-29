@@ -20,12 +20,12 @@ depends = ["clean"]
 usage = '''
 arg "[module]" help="Python module"
 '''
-run = "uv run coverage run -m pytest ${usage_module}"
+run = "uv run coverage run -m pytest -m 'not integration' ${usage_module}"
 
 [tasks."test:integration"]
 description = "Execute integration tests (cleans coverage data before)"
 depends = ["clean"]
-run = "uv run coverage run -m pytest --runintegration"
+run = "uv run coverage run -m pytest -m integration"
 
 [tasks.clean]
 description = "Clean collected coverage data"

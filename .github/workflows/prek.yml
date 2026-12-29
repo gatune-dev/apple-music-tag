@@ -3,6 +3,13 @@
 name: Prek checks
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/apit/store/motion_artwork.py"
+      - "tests/store/test_motion_artwork.py"
+      - "mise.toml"
+      - ".github/workflows/prek.yml"
   workflow_dispatch:
 
 jobs:
