@@ -126,6 +126,46 @@ def _album_musicbrainz_tag_status(
     return tuple(missing), tuple(unreadable)
 
 
+def _wait_for_musicbrainz_tags_or_delay(
+    paths: list[Path] | tuple[Path, ...],
+    *,
+    album_folder: Path | None = None,
+    delay_seconds: float = 6.0,
+    sleep=time.sleep,
+    output_fn=print,
+    cancel_event=None,
+) -> None:
+    """Proceed immediately when all tracks have MusicBrainz tags; otherwise wait once."""
+    if delay_seconds < 0:
+        raise ValueError("MusicBrainz fallback delay cannot be negative.")
+    folder = album_folder or Path(paths[0]).parent
+    audio_extensions = {".mp3", ".m4a", ".flac"}
+    album_paths = sorted(
+        path for path in folder.rglob("*")
+        if path.is_file() and path.suffix.casefold() in audio_extensions
+    )
+    if not album_paths:
+        raise ValueError(f"No audio tracks were found in the imported album folder: {folder}")
+    missing, unreadable = _album_musicbrainz_tag_status(album_paths)
+    if not missing and not unreadable:
+        output_fn("MusicBrainz tag check passed for every track; starting Nova Tag immediately.")
+        return
+    if missing:
+        output_fn("Tracks without MusicBrainz tags: " + ", ".join(missing))
+    if unreadable:
+        output_fn("Tracks whose tags could not be inspected: " + ", ".join(unreadable))
+    output_fn(
+        f"MusicBrainz tags are not yet present/readable on every track; "
+        f"waiting {delay_seconds:g} seconds once before processing."
+    )
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Album processing was cancelled before the fallback wait.")
+    sleep(delay_seconds)
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Album processing was cancelled during the fallback wait.")
+    output_fn("Six-second MusicBrainz fallback wait finished; continuing with Nova Tag.")
+
+
 def _album_file_snapshot(folder: Path) -> tuple:
     """Snapshot file changes and actual embedded metadata for every audio track."""
     snapshot = []
@@ -273,7 +313,7 @@ def process_imported_album(
     confirm_missing_musicbrainz_fn=None,
     conversion_quality: str = "alac",
 ):
-    """Run the album quiet-period gate and shared review engine for an API import."""
+    """Run the MusicBrainz readiness check and shared review engine for a Lidarr import."""
     paths = [Path(path) for path in track_paths]
     if not paths:
         raise ValueError("Lidarr did not provide any imported audio-file paths.")
@@ -289,75 +329,14 @@ def process_imported_album(
             "Imported tracks are in more than one folder. Refusing to guess the album folder."
         )
     folder = next(iter(parents))
-    if skip_quiet_period:
-        output_fn(
-            "The three-second album quiet check already passed for this Lidarr import; "
-            "it will not be repeated."
-        )
-    else:
-        start_delay, quiet_seconds, poll_interval, timeout = _settle_settings({})
-        _wait_for_album_quiet_period(
-            paths,
-            start_delay=start_delay,
-            quiet_seconds=quiet_seconds,
-            album_folder=folder,
-            poll_interval=poll_interval,
-            timeout=timeout,
-            output_fn=output_fn,
-            cancel_event=cancel_event,
-        )
-        if ready_callback is not None:
-            ready_callback()
-    if interactive and confirm_missing_musicbrainz_fn is not None:
-        # Inspect every supported audio file in the album folder, not only the
-        # subset of paths reported by an individual Lidarr import event.
-        audio_extensions = {".mp3", ".m4a", ".flac"}
-        album_audio_paths = sorted(
-            path
-            for path in folder.rglob("*")
-            if path.is_file() and path.suffix.casefold() in audio_extensions
-        )
-        missing_tracks, unreadable_tracks = _album_musicbrainz_tag_status(
-            album_audio_paths
-        )
-        if missing_tracks or unreadable_tracks:
-            output_fn(
-                "MusicBrainz tag verification: "
-                f"{len(missing_tracks)} track(s) have no MusicBrainz fields."
-            )
-            if missing_tracks:
-                output_fn(
-                    "Tracks with no MusicBrainz fields: "
-                    + ", ".join(missing_tracks)
-                )
-            if unreadable_tracks:
-                output_fn(
-                    "Tracks whose embedded tags could not be inspected: "
-                    + ", ".join(unreadable_tracks)
-                )
-            message = (
-                "MusicBrainz tags were not found in every audio file in this album. "
-                "Ideally, every track should contain at least one MusicBrainz tag. "
-                "The GUI log lists files with missing or unreadable tags. "
-                "Do you want to continue with Apple Music processing?"
-            )
-            if missing_tracks:
-                message += "\n\nNo MusicBrainz fields found:\n" + "\n".join(
-                    missing_tracks
-                )
-            if unreadable_tracks:
-                message += "\n\nCould not inspect:\n" + "\n".join(
-                    unreadable_tracks
-                )
-            if not confirm_missing_musicbrainz_fn(message):
-                raise InterruptedError(
-                    "Processing was cancelled because some tracks have missing or "
-                    "unreadable MusicBrainz tags."
-                )
-            output_fn(
-                "User confirmed continuing despite missing or unreadable "
-                "MusicBrainz tags."
-            )
+    _wait_for_musicbrainz_tags_or_delay(
+        paths,
+        album_folder=folder,
+        output_fn=output_fn,
+        cancel_event=cancel_event,
+    )
+    if ready_callback is not None:
+        ready_callback()
     _selected, result = review_album(
         folder,
         interactive=interactive,
@@ -372,7 +351,7 @@ def process_imported_album(
 
 
 def main(environment: dict[str, str] | None = None) -> int:
-    """Run after Lidarr's album import, waiting for the album-wide quiet period."""
+    """Run after Lidarr import, using the MusicBrainz-tag check and short fallback wait."""
     source_environment = os.environ if environment is None else environment
     environment = _normalise_environment(source_environment)
     event = environment.get("lidarr_eventtype", "").casefold()
@@ -399,16 +378,9 @@ def main(environment: dict[str, str] | None = None) -> int:
     try:
         tracks = _track_paths_from_event(environment)
         folder = _album_folder_from_event(environment)
-        start_delay, stable_seconds, poll_interval, timeout = _settle_settings(
-            environment
-        )
-        _wait_for_album_quiet_period(
+        _wait_for_musicbrainz_tags_or_delay(
             tracks,
-            start_delay=start_delay,
-            quiet_seconds=stable_seconds,
             album_folder=folder,
-            poll_interval=poll_interval,
-            timeout=timeout,
             output_fn=print,
         )
     except (OSError, TimeoutError, ValueError) as error:
