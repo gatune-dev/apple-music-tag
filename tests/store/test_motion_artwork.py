@@ -100,7 +100,7 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
 
     def fake_run(command):
         commands.append(command)
-        output_size = 21 * 1024 * 1024 if len(commands) == 1 else 19_000_000
+        output_size = motion_artwork._MAX_WEBP_BYTES if len(commands) == 1 else 19_000_000
         Path(command[-1]).write_bytes(b"x" * output_size)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
@@ -140,7 +140,7 @@ def test_webp_conversion_retries_after_encoder_timeout(monkeypatch, tmp_path):
         commands.append(command)
         if len(commands) == 1:
             raise subprocess.TimeoutExpired(command, timeout=1)
-        Path(command[-1]).write_bytes(b"valid candidate")
+        Path(command[-1]).write_bytes(b"x" * 19_000_000)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
     monkeypatch.setattr(
@@ -150,7 +150,7 @@ def test_webp_conversion_retries_after_encoder_timeout(monkeypatch, tmp_path):
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
 
     assert len(commands) == 2
-    assert target.read_bytes() == b"valid candidate"
+    assert target.stat().st_size == 19_000_000
 
 
 def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():

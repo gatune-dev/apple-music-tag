@@ -683,7 +683,7 @@ def _convert_to_webp(
                         (
                             current_edge
                             * math.sqrt(_WEBP_TARGET_BYTES / output_size)
-                            * 0.98
+                            * 0.90
                         )
                         // 10
                     ) * 10
