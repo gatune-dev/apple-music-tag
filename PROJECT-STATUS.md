@@ -111,7 +111,7 @@ The user's current paths are:
 
 ## Development and safety rules
 
-- Keep this file as the single authoritative, current Nova Tag status. Put historical snapshots and superseded milestones under `docs/history/`.
+- Keep this file as the single authoritative, current Nova Tag status. The repository README is a concise project overview; `docs/README.md` defines the documentation structure. Put historical snapshots and superseded milestones under `docs/history/` using the date the milestone was completed or the record was superseded.
 - Use `feature/lidarr-integration` for coordinated Nova Tag source work; do not silently switch repository accounts or workspaces.
 - Keep routine development source-first. Do not rebuild or distribute the portable executable for every code change.
 - Use copied/staged albums for testing. Do not alter or delete the user's original music as part of development or acceptance.
