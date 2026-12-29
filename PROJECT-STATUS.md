@@ -1,111 +1,97 @@
 # Nova Tag — Project Status
 
 **Last updated:** 2026-12-29  
-**Project state:** Final source-code work and focused acceptance testing  
+**Project state:** Source implementation in final validation; one tagging defect remains open  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active development branch:** `feature/lidarr-integration`  
-**Latest reviewed commit:** `0dc5ad9` — Restore MusicBrainz tag status regression coverage
+**Latest branch head:** `3f1d05c` — Update Nova Tag project status for current source and acceptance phase
 
-Nova Tag is approaching completion. The core tagging workflow and both artwork workflows are working. Lidarr integration is mostly implemented. The current focus is to finish and validate the remaining source-code changes, test the newest artist-credit rule, and then produce and validate the final portable Windows application.
+Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. A tagging issue was found during that same latest test and must be fixed before the next album acceptance run. The portable Windows build remains deferred until the source and focused tests are complete.
 
 ## Current state at a glance
 
 | Area | State | Notes |
 |---|---|---|
-| Apple Music metadata matching and tagging | Complete for current scope | Real album processing and metadata verification have succeeded. |
-| Static artwork | Complete | Artwork retrieval and embedding have been fixed and confirmed working. |
-| Animated artwork | Complete | Animated artwork conversion and playback have been fixed and confirmed working. |
-| Manual desktop workflow | Working; final source checks ongoing | The GUI, album review flow, processing logs and copy-log actions are implemented. |
-| Lidarr integration | Mostly complete in source | Event handling, connection/setup work, queue management, consent safeguards and processing are implemented. Remaining work is focused validation and any issues found during it. |
-| New artist-credit rule | Implemented; real-world test pending | Explicit artists found in track titles are added to the contributor tags. This is the next tagging behaviour to test. |
-| Portable Windows application | Existing packaging foundation; final build pending | Finish source work first, then make and test one consolidated portable build. |
-| Release | Not ready | Do not describe the project as released or stable until final Windows and portable acceptance is complete. |
+| Apple Music metadata matching and tagging | Core workflow working; one real-world defect open | Fix the issue found in the latest album test before declaring tagging accepted. |
+| Static artwork | Complete; user-confirmed | Retrieval and embedding are working. |
+| Animated artwork | Complete; user-confirmed | Conversion and playback are working. Previous Windows validation covered 1024×1024 animated WebP, 391 frames at 30 fps. |
+| Manual desktop workflow | Working; final validation ongoing | GUI, review flow, processing logs and copy-log actions are implemented. |
+| Lidarr integration | User-reported operational end-to-end | User reports the latest live test appears 100% successful. The next Lidarr album test is planned after the tagging defect is fixed. |
+| Track-title artist-credit rule | Implemented; real-world acceptance needs follow-up | Extracts featured and remix credits, appends them after catalogue credits and avoids duplicates. The latest test has surfaced a tagging issue; exact symptom and root cause still need to be recorded and fixed. |
+| Portable Windows application | Packaging foundation exists; final build pending | Build only after source fixes and focused acceptance tests. |
+| Release | Not ready | Do not describe the project as released or stable until full validation and portable acceptance are complete. |
 
 ## Completed and confirmed
 
-### Metadata tagging
+### Metadata and artwork
 
-- Apple Music catalogue matching and metadata writing have completed successfully on real albums.
-- Metadata is verified after writing; the writer/readback safeguard checks that the standard `ARTIST` values and structured `ARTISTS` contributor values agree in both content and order.
+- Apple Music catalogue matching and metadata writing have succeeded on real albums.
+- Metadata readback safeguards verify that standard `ARTIST` values and structured `ARTISTS` contributor values agree in content and order.
 - Existing richer artist and genre metadata is preserved where appropriate.
-- FLAC inputs are converted to ALAC M4A before tagging; the M4A writer and readback verification handle the resulting files.
+- FLAC inputs are converted to ALAC M4A before tagging.
 - The current artist-credit policy represents every contributing artist individually in both `ARTIST` and `ARTISTS`, while preserving a complete combined `ARTIST` display when it already represents all contributors.
-- A complete Windows test run was reported by the user as **450 passed, 10 skipped, 0 failed** on commit `fcba2df` (Windows 11, Python 3.13). This is the latest confirmed full-suite result currently recorded. Later changes have been committed since that run, so it must not be presented as validation of the latest commit.
+- Static artwork retrieval/embedding and animated artwork conversion/playback are user-confirmed working.
 
-### Static and animated artwork
+### Lidarr integration
 
-- Static Apple Music artwork retrieval and embedding are fixed and user-confirmed working.
-- Animated artwork conversion is fixed and user-confirmed working.
-- The animated artwork pipeline retains the original source artwork and validates the generated output. Previous Windows playback validation covered a 1024×1024 animated WebP with 391 frames at 30 fps.
-- Artwork is no longer an active development blocker.
-
-## Current work
-
-### 1. Finish and test the new track-title artist-credit rule
-
-The tagging code now extracts explicit contributing artists from track titles, including:
-
-- `feat.`, `featuring` and `ft.` credits;
-- remix credits such as `Artist Name Remix`.
-
-The extracted names are appended after existing structured catalogue artist credits and are not added again when already present. The contributor list is then used to populate the individual artist values consistently. A complete combined `ARTIST` display is preserved when it already contains every contributor.
-
-Regression tests cover featured-artist extraction, remix-artist extraction, ordering after catalogue credits, duplicate prevention, preservation of a complete combined display, and validation of the resulting contributor model.
-
-**Current acceptance state:** the implementation and regression tests are in the source branch. The next step is to run the updated test suite and then verify the behaviour on a real track/album, including the known example of a featured artist in a track title. Do not mark this rule fully accepted until that test is complete.
-
-### 2. Finish Lidarr integration
-
-Lidarr integration is mostly implemented in the active source branch. The code includes:
+The user reports the latest real-world Lidarr test as fully operational. The integrated source includes:
 
 - Lidarr event handling and imported-track path validation;
-- connection discovery/testing and the GUI setup/diagnostic flow;
+- connection discovery/testing and GUI setup/diagnostics;
 - a shared album-processing path for manual and Lidarr-triggered work;
-- history polling, event deduplication and recovery of imported albums;
+- history polling, event deduplication and recovery;
 - a durable FIFO queue for deferred imports;
-- explicit per-album consent, including separation of fresh imports from previously deferred work;
+- explicit per-album consent and separation of fresh imports from previously deferred work;
 - cancellation and safe handling of interrupted processing;
 - visible processing state and timestamped, copyable diagnostic logs;
 - a MusicBrainz-tag readiness check for imported tracks.
 
-**Current MusicBrainz readiness rule:** inspect every supported audio track for at least one embedded MusicBrainz tag field. If every track has one, continue immediately. If any track has no MusicBrainz field or cannot be inspected, wait exactly six seconds once and then continue. Do not require particular MusicBrainz identifiers, wait for a quiet period, or ask the user to approve missing tags.
+**MusicBrainz readiness rule:** inspect every supported audio track for at least one embedded MusicBrainz tag field. If every track has one, continue immediately. If any track has no MusicBrainz field or cannot be inspected, wait exactly six seconds once and then continue. Do not require particular MusicBrainz identifiers, wait for a quiet period, or ask the user to approve missing tags.
 
-The remaining Lidarr work is focused acceptance of the integrated source workflow and correction of any issues exposed by those tests. In particular, verify the live connection/setup path, fresh-import handling, already-open application behaviour, deferred queue and explicit Resume behaviour, cancellation, and safe processing outcomes. Do not automatically move accepted albums into the main music library or change Lidarr monitoring state.
+The next album run is intended to validate the tagging fix while exercising the now-working Lidarr handoff again. Do not automatically move accepted albums into the main music library or change Lidarr monitoring state.
 
-### 3. Finish source code before the portable build
+## Open work
 
-Development is currently source-first. Complete the remaining code changes and focused tests before producing the final portable application.
+### 1. Diagnose and fix the latest tagging defect
 
-The repository already contains the Windows packaging/build workflow and portable launcher work. The final portable build is deliberately deferred until the source implementation is ready. After that:
+The track-title credit implementation extracts explicit artists from `feat.`, `featuring`, `ft.` and remix-title forms. Extracted names are appended after existing structured catalogue artist credits and are not added again when already present.
 
-1. Build the consolidated portable Windows application once.
+Regression coverage was added for extraction, ordering, duplicate prevention, preservation of complete combined display credits and contributor validation. However, the latest real-world album test has exposed a tagging issue. Its exact observed output and root cause must be captured before changing the implementation; do not assume the previous featured-artist example is necessarily the current defect.
+
+Known earlier acceptance example: JOYRYDE — *BRAVE*, including `07 - Focus (feat. Roger Montgomery).m4a` (and the reported related `MILK` track). Existing catalogue credits such as Fze must be retained, with title-derived credits appended individually where appropriate.
+
+### 2. Run current automated and Windows acceptance tests
+
+- The latest recorded full Windows test result is **450 passed, 10 skipped, 0 failed** on commit `fcba2df`. That result predates later changes and does not validate the current branch head.
+- GitHub Actions currently has no recorded run for branch head `3f1d05c`. The latest listed branch workflow run is older (run #188, 2026-12-28) and concluded with failure. Therefore the current head has no verified green CI result.
+- Run the full Windows test suite after pulling the final tagging fix, then repeat the real-album tagging check and the next Lidarr album test.
+- Distinguish automated test results from user-confirmed real-world behaviour; do not claim the latest code passes until the run is actually completed.
+
+### 3. Build and validate the portable application
+
+After the tagging defect is fixed and source/test acceptance is complete:
+
+1. Build the consolidated portable Windows application.
 2. Test startup from a clean folder and a different/relocated folder.
-3. Validate the manual workflow and Lidarr integration from the portable build.
-4. Confirm bundled runtime/dependencies and the Lidarr handoff work without relying on the development environment.
+3. Validate manual tagging and the Lidarr handoff from the portable build.
+4. Confirm bundled runtime/dependencies and Lidarr handoff work outside the development environment.
 5. Prepare release notes and checksums only after acceptance succeeds.
-
-## Latest test and commit information
-
-- Latest recorded full Windows suite result: **450 passed, 10 skipped, 0 failed**, on commit `fcba2df`. This result predates subsequent commits.
-- Commit `0dc5ad9` restores regression coverage for the per-track MusicBrainz readiness check, including missing tags, arbitrary MusicBrainz fields, unreadable tracks and runtime write access.
-- The newest artist-title extraction and Lidarr readiness changes need a fresh local test run. No claim is made here that the latest branch head has passed the full suite.
-- The active branch at the time of this update is `feature/lidarr-integration`; the latest reviewed commit is `0dc5ad9`.
 
 ## Immediate next steps
 
-1. Run the full Windows test suite against the latest source.
-2. Test the new track-title artist-credit rule on a real album and inspect the resulting `ARTIST` and `ARTISTS` values.
-3. Finish the remaining source-level Lidarr checks and perform the agreed Windows acceptance tests.
-4. Fix and retest any concrete issues found.
-5. Once source work is complete, build and validate the final portable Windows application.
+1. Record the exact incorrect tag output from the latest album test and identify the affected field(s)/track(s).
+2. Fix the tagging defect and add focused regression coverage.
+3. Run the full Windows test suite against the resulting branch head.
+4. Re-run the affected album/tag inspection, then test another Lidarr album.
+5. Build and validate the portable Windows application.
 6. Only then prepare a beta/release candidate.
 
 ## Development and safety rules
 
 - Keep this file as the single authoritative, current project status. Put historical snapshots under `docs/history/`.
-- Use `feature/lidarr-integration` for the current coordinated source work; do not silently switch repository accounts or development workspaces.
+- Use `feature/lidarr-integration` for coordinated source work; do not silently switch repository accounts or workspaces.
 - Keep routine development source-first. Do not rebuild or distribute the portable executable for every code change.
 - Use copied/staged albums for testing. Do not alter or delete the user's original music as part of development or acceptance.
 - Deferred Lidarr imports must remain idle until explicitly resumed. Cancellation must not silently restart processing.
 - Nova Tag must not move albums into the main music library or change Lidarr monitoring state automatically.
-- Distinguish clearly between implemented code, automated test coverage, user-confirmed real-world behaviour, and final release acceptance.
+- Distinguish implemented code, automated test coverage, user-confirmed real-world behaviour and final release acceptance.
