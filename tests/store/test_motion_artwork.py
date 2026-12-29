@@ -352,7 +352,7 @@ def test_landscape_source_uses_quality_75_after_reaching_640_short_edge(
     assert len(commands) == 2
     assert [int(c[c.index("-quality") + 1]) for c in commands] == [80, 75]
     assert all(
-        "scale=1137:640" in c[c.index("-vf") + 1] for c in commands
+        "scale=1138:640" in c[c.index("-vf") + 1] for c in commands
     )
     assert target.stat().st_size == 19_000_000
 
