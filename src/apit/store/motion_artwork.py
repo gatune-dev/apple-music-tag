@@ -264,9 +264,7 @@ def _frame_timestamps(frames: list[Any]) -> list[float]:
 
 def _median_frame_rate(timestamps: list[float]) -> float | None:
     intervals = sorted(
-        later - earlier
-        for earlier, later in pairwise(timestamps)
-        if later > earlier
+        later - earlier for earlier, later in pairwise(timestamps) if later > earlier
     )
     if not intervals:
         return None
@@ -818,6 +816,7 @@ def _convert_to_webp(
         f"Last attempt: {last_error}"
     ) from last_error
 
+
 def _source_video_path(album_folder: Path) -> Path:
     """Return the visible original motion-video file stored with the album."""
     return album_folder / "cover-animated-original.mp4"
@@ -1026,8 +1025,7 @@ def create_animated_cover(
             if (
                 legacy_video.is_file()
                 and legacy_video.stat().st_size >= 1024
-                and time.time() - legacy_video.stat().st_mtime
-                <= 30 * 24 * 60 * 60
+                and time.time() - legacy_video.stat().st_mtime <= 30 * 24 * 60 * 60
             ):
                 legacy_bytes = legacy_video.read_bytes()
                 temporary_source.write_bytes(legacy_bytes)
