@@ -190,17 +190,13 @@ def _run_ffmpeg(command: list[str]) -> None:
 
 _MAX_WEBP_BYTES = 20_000_000
 _MIN_WEBP_SHORT_EDGE = 640
-_WEBP_QUALITY_EFFORT = ((80, 4), (75, 6), (70, 6), (65, 6), (60, 6))
-_WEBP_RESOLUTION_RETRIES = (
-    (900, 55),
-    (900, 50),
-    (800, 45),
-    (800, 40),
-    (720, 35),
-    (720, 30),
-    (640, 25),
-    (640, 20),
-)
+_WEBP_TARGET_BYTES = 19_000_000
+_WEBP_INITIAL_MAX_EDGE = 1024
+_WEBP_QUALITY = 80
+_WEBP_MIN_QUALITY = 75
+_WEBP_COMPRESSION_EFFORT = 2
+_WEBP_SCALE_FLAGS = "bilinear"
+_WEBP_MAX_ATTEMPTS = 5
 
 
 def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
@@ -392,7 +388,7 @@ def _validate_animation(
     size = path.stat().st_size
     if size < 128:
         raise RuntimeError("The animated cover is unexpectedly small or empty.")
-    if size > max_bytes:
+    if size >= max_bytes:
         raise RuntimeError(
             f"Animated WebP is {size / 1_000_000:.2f} MB; "
             f"the maximum is {max_bytes / 1_000_000:.0f} MB."
@@ -455,20 +451,22 @@ def _webp_dimensions(
 def _conversion_attempts(
     source_width: int, source_height: int
 ) -> list[tuple[int, int, int, int]]:
+    """Return the bounded fallback ladder used by planning and diagnostics."""
     attempts: list[tuple[int, int, int, int]] = []
-    seen: set[tuple[int, int, int, int]] = set()
-    for quality, effort in _WEBP_QUALITY_EFFORT:
-        width, height = _webp_dimensions(source_width, source_height, 1024)
-        attempt = (quality, effort, width, height)
-        if attempt not in seen:
-            attempts.append(attempt)
-            seen.add(attempt)
-    for max_edge, quality in _WEBP_RESOLUTION_RETRIES:
+    for max_edge in (1024, 900, 800, 720, 640):
         width, height = _webp_dimensions(source_width, source_height, max_edge)
-        attempt = (quality, 6, width, height)
-        if attempt not in seen:
+        attempt = (_WEBP_QUALITY, _WEBP_COMPRESSION_EFFORT, width, height)
+        if attempt not in attempts:
             attempts.append(attempt)
-            seen.add(attempt)
+    width, height = _webp_dimensions(source_width, source_height, 640)
+    minimum_quality_attempt = (
+        _WEBP_MIN_QUALITY,
+        _WEBP_COMPRESSION_EFFORT,
+        width,
+        height,
+    )
+    if minimum_quality_attempt not in attempts:
+        attempts.append(minimum_quality_attempt)
     return attempts
 
 
@@ -480,7 +478,12 @@ def _convert_to_webp(
     *,
     progress_fn: Callable[[str], None] | None = None,
 ) -> None:
-    """Retry lossy WebP encodes until a fully validated file fits the hard limit."""
+    """Create a validated animated WebP below the hard size limit.
+
+    Resolution is adjusted before quality. A size-based estimate skips
+    unnecessary intermediate encodes, then a bounded upward adjustment can
+    recover resolution when a smaller encode lands well below the target.
+    """
     source_probe = _probe_video(ffprobe, source)
     source_width, source_height = source_probe.get("width"), source_probe.get("height")
     if (
@@ -504,20 +507,44 @@ def _convert_to_webp(
     ]
     source_frame_durations.append(source_duration - source_offsets[-1])
     source_has_alpha = _has_alpha(source_probe.get("pix_fmt"))
-    attempts = _conversion_attempts(source_width, source_height)
-    target.parent.mkdir(parents=True, exist_ok=True)
+
+    source_long_edge = max(source_width, source_height)
+    maximum_edge = min(source_long_edge, _WEBP_INITIAL_MAX_EDGE)
+    current_edge = maximum_edge
+    quality = _WEBP_QUALITY
+    previous_edge: int | None = None
+    upper_oversized_edge: int | None = None
+    best_candidate: Path | None = None
+    best_size: int | None = None
     last_error: Exception | None = None
+
+    target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix=".webp-attempt-", dir=target.parent
     ) as temp_dir:
         temp_root = Path(temp_dir)
-        for index, (quality, effort, width, height) in enumerate(attempts, start=1):
+        for index in range(1, _WEBP_MAX_ATTEMPTS + 1):
+            width, height = _webp_dimensions(
+                source_width, source_height, current_edge
+            )
+            # Once the 640 px floor has been reached, one final quality step
+            # from 80 to 75 is permitted; quality is never reduced further.
+            if (
+                min(width, height) <= min(_MIN_WEBP_SHORT_EDGE, source_width, source_height)
+                and previous_edge == current_edge
+            ):
+                quality = _WEBP_MIN_QUALITY
+
             candidate = temp_root / f"candidate-{index}.webp"
+            attempt_message = (
+                f"Optimising animated cover (attempt {index}/{_WEBP_MAX_ATTEMPTS}; "
+                f"quality {quality}; effort {_WEBP_COMPRESSION_EFFORT}; "
+                f"{width}x{height})…"
+            )
             if progress_fn is not None:
-                progress_fn(
-                    f"Optimising animated cover (attempt {index}/{len(attempts)}; "
-                    f"quality {quality}; {width}x{height})…"
-                )
+                progress_fn(attempt_message)
+            logging.getLogger(__name__).info(attempt_message)
+
             command = [
                 ffmpeg,
                 "-nostdin",
@@ -530,7 +557,10 @@ def _convert_to_webp(
                 "0:v:0",
                 "-an",
                 "-vf",
-                f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos",
+                (
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
+                    f"flags={_WEBP_SCALE_FLAGS}"
+                ),
                 "-fps_mode",
                 "passthrough",
                 "-loop",
@@ -542,11 +572,16 @@ def _convert_to_webp(
                 "-quality",
                 str(quality),
                 "-compression_level",
-                str(effort),
+                str(_WEBP_COMPRESSION_EFFORT),
                 str(candidate),
             ]
             try:
                 _run_ffmpeg(command)
+                if not candidate.is_file():
+                    raise RuntimeError("The animated-cover encoder produced no output file.")
+                output_size = candidate.stat().st_size
+                # Validate animation integrity even for an oversized encode so
+                # size estimation is based only on a structurally valid result.
                 _validate_animation(
                     candidate,
                     expected_frames=source_frames,
@@ -554,6 +589,11 @@ def _convert_to_webp(
                     expected_dimensions=(width, height),
                     expected_frame_durations=source_frame_durations,
                     expected_alpha=source_has_alpha,
+                    max_bytes=(
+                        _MAX_WEBP_BYTES
+                        if output_size < _MAX_WEBP_BYTES
+                        else output_size + 1
+                    ),
                 )
             except (
                 RuntimeError,
@@ -564,16 +604,117 @@ def _convert_to_webp(
                 OSError,
             ) as error:
                 last_error = error
+                output_size = candidate.stat().st_size if candidate.is_file() else 0
                 candidate.unlink(missing_ok=True)
-                continue
-            candidate.replace(target)
-            return
-        raise RuntimeError(
-            "Could not create a valid animated WebP within the 20 MB limit "
-            "without reducing the short edge below 640 px. "
-            f"Last attempt: {last_error}"
-        ) from last_error
+                result_message = (
+                    f"Animated cover attempt {index} failed at {width}x{height} "
+                    f"(quality {quality}; output {output_size / 1_000_000:.2f} MB): "
+                    f"{error}"
+                )
+                logging.getLogger(__name__).warning(result_message)
+                if progress_fn is not None:
+                    progress_fn(result_message)
+                if current_edge > _MIN_WEBP_SHORT_EDGE:
+                    previous_edge = current_edge
+                    current_edge = max(
+                        _MIN_WEBP_SHORT_EDGE,
+                        int((current_edge * 0.85) // 10) * 10,
+                    )
+                    continue
+                if quality > _WEBP_MIN_QUALITY:
+                    previous_edge = current_edge
+                    quality = _WEBP_MIN_QUALITY
+                    continue
+                break
 
+            result_message = (
+                f"Animated cover attempt {index} produced "
+                f"{output_size / 1_000_000:.2f} MB at {width}x{height} "
+                f"(quality {quality}; effort {_WEBP_COMPRESSION_EFFORT})."
+            )
+            logging.getLogger(__name__).info(result_message)
+            if progress_fn is not None:
+                progress_fn(result_message)
+
+            if output_size < _MAX_WEBP_BYTES:
+                best_candidate = candidate
+                best_size = output_size
+                if output_size >= _WEBP_TARGET_BYTES * 0.97:
+                    break
+                if quality == _WEBP_MIN_QUALITY:
+                    break
+
+                estimated_edge = int(
+                    round(
+                        current_edge
+                        * math.sqrt(_WEBP_TARGET_BYTES / max(output_size, 1))
+                        / 10
+                    )
+                    * 10
+                )
+                upper_bound = (
+                    upper_oversized_edge - 10
+                    if upper_oversized_edge is not None
+                    else maximum_edge
+                )
+                next_edge = min(estimated_edge, upper_bound, maximum_edge)
+                if next_edge <= current_edge + 10:
+                    break
+                reason = (
+                    f"output is below the { _WEBP_TARGET_BYTES / 1_000_000:.0f} MB "
+                    "target; testing a larger resolution to use more of the size budget"
+                )
+                current_edge = next_edge
+                previous_edge = None
+            else:
+                upper_oversized_edge = min(
+                    current_edge,
+                    upper_oversized_edge or current_edge,
+                )
+                if current_edge <= _MIN_WEBP_SHORT_EDGE:
+                    if quality > _WEBP_MIN_QUALITY:
+                        previous_edge = current_edge
+                        quality = _WEBP_MIN_QUALITY
+                        reason = "640 px still exceeds the limit; trying the minimum quality of 75"
+                    else:
+                        break
+                else:
+                    estimated_edge = int(
+                        (
+                            current_edge
+                            * math.sqrt(_WEBP_TARGET_BYTES / output_size)
+                            * 0.98
+                        )
+                        // 10
+                    ) * 10
+                    next_edge = max(_MIN_WEBP_SHORT_EDGE, estimated_edge)
+                    if next_edge >= current_edge:
+                        next_edge = max(_MIN_WEBP_SHORT_EDGE, current_edge - 80)
+                    reason = (
+                        f"output exceeds the strict 20 MB limit; jumping down to "
+                        f"{next_edge}px rather than spending time on small quality changes"
+                    )
+                    previous_edge = current_edge
+                    current_edge = next_edge
+
+            decision_message = f"Next conversion: {reason}."
+            logging.getLogger(__name__).info(decision_message)
+            if progress_fn is not None:
+                progress_fn(decision_message)
+
+        if best_candidate is not None:
+            best_candidate.replace(target)
+            logging.getLogger(__name__).info(
+                "Saved animated WebP at %.2f MB (strict maximum: below 20 MB).",
+                (best_size or 0) / 1_000_000,
+            )
+            return
+
+    raise RuntimeError(
+        "Could not create a valid animated WebP below the strict 20 MB limit "
+        "without reducing the short edge below 640 px or quality below 75. "
+        f"Last attempt: {last_error}"
+    ) from last_error
 
 def _source_video_path(album_folder: Path) -> Path:
     """Return the visible original motion-video file stored with the album."""

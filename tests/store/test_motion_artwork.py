@@ -67,7 +67,8 @@ def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
     command = commands[1]
     assert command[command.index("-c:v") + 1] == "libwebp_anim"
     assert command[command.index("-quality") + 1] == "80"
-    assert command[command.index("-compression_level") + 1] == "4"
+    assert command[command.index("-compression_level") + 1] == "2"
+    assert "flags=bilinear" in command[command.index("-vf") + 1]
     assert command[command.index("-lossless") + 1] == "0"
     assert command[command.index("-fps_mode") + 1] == "passthrough"
     assert command[command.index("-loop") + 1] == "0"
@@ -99,22 +100,21 @@ def test_webp_conversion_retries_with_more_compression(monkeypatch, tmp_path):
 
     def fake_run(command):
         commands.append(command)
-        output_size = 21 * 1024 * 1024 if len(commands) == 1 else 1024
+        output_size = 21 * 1024 * 1024 if len(commands) == 1 else 19_000_000
         Path(command[-1]).write_bytes(b"x" * output_size)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-
-    def validate(path, **kwargs):
-        if path.stat().st_size > motion_artwork._MAX_WEBP_BYTES:
-            raise RuntimeError("oversized")
-
-    monkeypatch.setattr(motion_artwork, "_validate_animation", validate)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
     assert len(commands) == 2
-    assert commands[0][commands[0].index("-quality") + 1] == "80"
-    assert commands[1][commands[1].index("-quality") + 1] == "75"
-    assert commands[1][commands[1].index("-compression_level") + 1] == "6"
-    assert target.is_file() and target.stat().st_size == 1024
+    first_scale = commands[0][commands[0].index("-vf") + 1]
+    second_scale = commands[1][commands[1].index("-vf") + 1]
+    assert "scale=1024:1024" in first_scale
+    assert "scale=" in second_scale and second_scale != first_scale
+    assert all(command[command.index("-quality") + 1] == "80" for command in commands)
+    assert all(command[command.index("-compression_level") + 1] == "2" for command in commands)
+    assert target.is_file() and target.stat().st_size == 19_000_000
+    assert target.stat().st_size < motion_artwork._MAX_WEBP_BYTES
 
 
 def test_webp_conversion_retries_after_encoder_timeout(monkeypatch, tmp_path):
@@ -161,6 +161,89 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
         assert width / height == pytest.approx(2.0, abs=0.01)
     small = motion_artwork._conversion_attempts(480, 320)
     assert all(width <= 480 and height <= 320 for _, _, width, height in small)
+
+
+def test_webp_conversion_balances_up_after_a_far_below_target_result(
+    monkeypatch, tmp_path
+):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1600,
+            "height": 1600,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        size = (21_000_000, 10_000_000, 18_800_000)[len(commands) - 1]
+        Path(command[-1]).write_bytes(b"x" * size)
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    edges = [
+        int(command[command.index("-vf") + 1].split("scale=")[1].split(":")[0])
+        for command in commands
+    ]
+    assert len(commands) == 3
+    assert edges[0] > edges[2] > edges[1]
+    assert target.stat().st_size == 18_800_000
+    assert target.stat().st_size < motion_artwork._MAX_WEBP_BYTES
+
+
+def test_webp_conversion_never_uses_quality_below_75_or_short_edge_below_640(
+    monkeypatch, tmp_path
+):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1024,
+            "height": 1024,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        quality = int(command[command.index("-quality") + 1])
+        edge = int(command[command.index("-vf") + 1].split("scale=")[1].split(":")[0])
+        size = 21_000_000 if quality == 80 or edge > 640 else 19_000_000
+        Path(command[-1]).write_bytes(b"x" * size)
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    qualities = [int(c[c.index("-quality") + 1]) for c in commands]
+    edges = [
+        int(c[c.index("-vf") + 1].split("scale=")[1].split(":")[0])
+        for c in commands
+    ]
+    assert min(qualities) == 75
+    assert max(qualities) == 80
+    assert min(edges) >= 640
+    assert target.stat().st_size == 19_000_000
 
 
 @pytest.mark.parametrize(
@@ -245,7 +328,7 @@ def test_oversized_retries_never_replace_previous_artwork(monkeypatch, tmp_path)
     with pytest.raises(RuntimeError, match="20 MB"):
         motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
 
-    assert len(commands) == len(motion_artwork._conversion_attempts(1024, 1024))
+    assert len(commands) == motion_artwork._WEBP_MAX_ATTEMPTS
     assert target.read_bytes() == b"previous valid artwork"
     assert list(tmp_path.glob(".webp-attempt-*")) == []
 
@@ -312,7 +395,7 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
     target = tmp_path / "cover-animated.webp"
     motion_artwork._convert_to_webp(ffmpeg, ffprobe, source, target)
     assert target.is_file()
-    assert target.stat().st_size <= motion_artwork._MAX_WEBP_BYTES
+    assert target.stat().st_size < motion_artwork._MAX_WEBP_BYTES
     info = motion_artwork._validate_animation(
         target,
         expected_frames=4,
