@@ -739,9 +739,9 @@ def test_artist_tag_policy_expands_complete_composite_display_to_individual_valu
 
     changed = review._apply_artist_tag_policy(songs, lambda _: None)
 
-    assert changed == 1
+    assert changed == 0
     assert songs[0].artist == "Artist A & Artist B"
-    assert songs[0].artist_values == ["Artist A", "Artist B"]
+    assert songs[0].artist_values == ["Artist A & Artist B"]
     assert songs[0].artists == ["Artist A", "Artist B"]
 
 
@@ -773,8 +773,8 @@ def test_artist_tag_policy_does_not_split_ampersand_inside_an_artist_name():
 
     changed = review._apply_artist_tag_policy(songs, lambda _: None)
 
-    assert changed == 1
-    assert songs[0].artist_values == ["Chase & Status", "Suku"]
+    assert changed == 0
+    assert songs[0].artist_values == ["Chase & Status feat. Suku"]
     assert songs[0].artists == ["Chase & Status", "Suku"]
 
 
@@ -808,11 +808,11 @@ def test_artist_tag_policy_preserves_same_name_distinct_identities_in_composite(
 
     changed = review._apply_artist_tag_policy(songs, lambda _: None)
 
-    assert changed == 1
+    assert changed == 0
     assert songs[0].artists == ["Twin Artist", "Twin Artist"]
     assert songs[0].artist_ids == ["mbid-one", "mbid-two"]
     assert songs[0].artist == "Twin Artist & Twin Artist"
-    assert songs[0].artist_values == ["Twin Artist", "Twin Artist"]
+    assert songs[0].artist_values == ["Twin Artist & Twin Artist"]
 
 
 def test_artist_tag_policy_rejects_ambiguous_same_name_lead_credit():
@@ -834,13 +834,13 @@ def test_artist_tag_verification_requires_identical_ordered_contributor_lists():
 
     song.artist_values = ["Lead Artist"]
     with pytest.raises(
-        ValueError, match="Every contributing artist must be written individually"
+        ValueError, match="contributor values differ"
     ):
         review._validate_artist_contributor_values(song)
 
     song.artist_values = ["Lead Artist", "Guest Artist"]
     song.artists = ["Guest Artist", "Lead Artist"]
-    with pytest.raises(ValueError, match="same order"):
+    with pytest.raises(ValueError, match="contributor values differ"):
         review._validate_artist_contributor_values(song)
 
 
@@ -1149,24 +1149,27 @@ def test_unmatched_composite_display_with_one_structured_artist_is_rejected():
     song.artist = "Lead Artist feat. Guest Artist"
     song.artists = ["Lead Artist"]
 
-    with pytest.raises(ValueError, match="only one structured artist identity"):
+    with pytest.raises(ValueError, match="cannot reconcile the credit safely"):
         review._validate_artist_credits([song])
 
 
-def test_featured_track_without_individual_artist_identity_is_rejected():
+def test_featured_track_title_supplies_missing_individual_artist_identity():
     song = _sample_songs()[0]
     song.title = "Shut Up (feat. Suku)"
     song.artist = "Chase & Status"
     song.artists = ["Chase & Status"]
 
-    with pytest.raises(ValueError, match="featured artist credit"):
-        review._validate_artist_credits([song])
+    review._validate_artist_credits([song])
+    changed = review._apply_artist_tag_policy([song], lambda _: None)
+    assert changed == 1
+    assert song.artists == ["Chase & Status", "Suku"]
+    assert song.artist_values == ["Chase & Status", "Suku"]
 
 
 def test_artist_credit_failure_names_the_source_track():
     song = _sample_songs()[0]
-    song.title = "Shut Up (feat. Suku)"
-    song.artist = "Chase & Status"
+    song.title = "Shut Up"
+    song.artist = "Chase & Status feat. Suku"
     song.artists = ["Chase & Status"]
 
     with pytest.raises(ValueError, match=r"Track 1 \(03 - Shut Up\.flac\)"):
@@ -1205,11 +1208,13 @@ def test_review_album_refuses_to_write_when_featured_artist_is_missing(
         output_fn=output.append,
     )
 
-    assert selected is None
-    assert result is CommandResult.FAIL
-    assert FakeTagAction.applied_files == []
+    assert selected is not None
+    assert result is CommandResult.SUCCESS
+    assert FakeTagAction.applied_files
+    assert songs[0].artists == ["Example Artist", "Guest Artist"]
+    assert songs[0].artist_values == ["Example Artist", "Guest Artist"]
     assert (tmp_path / "01 - old one.m4a").is_file()
-    assert any("Artist metadata safety check failed" in line for line in output)
+    assert not any("Artist metadata safety check failed" in line for line in output)
 
 
 def test_preserve_existing_flac_artist_values_and_ids(monkeypatch, tmp_path):
