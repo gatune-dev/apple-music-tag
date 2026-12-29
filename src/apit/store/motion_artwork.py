@@ -527,12 +527,12 @@ def _convert_to_webp(
             width, height = _webp_dimensions(
                 source_width, source_height, current_edge
             )
-            # Once the 640 px floor has been reached, one final quality step
-            # from 80 to 75 is permitted; quality is never reduced further.
-            if (
-                min(width, height) <= min(_MIN_WEBP_SHORT_EDGE, source_width, source_height)
-                and previous_edge == current_edge
-            ):
+            at_min_resolution = min(width, height) <= min(
+                _MIN_WEBP_SHORT_EDGE, source_width, source_height
+            )
+            # Once the actual short edge reaches 640 px (which can happen
+            # immediately for landscape sources), only quality 75 remains.
+            if at_min_resolution and previous_edge == current_edge:
                 quality = _WEBP_MIN_QUALITY
 
             candidate = temp_root / f"candidate-{index}.webp"
@@ -614,11 +614,11 @@ def _convert_to_webp(
                 logging.getLogger(__name__).warning(result_message)
                 if progress_fn is not None:
                     progress_fn(result_message)
-                if current_edge > _MIN_WEBP_SHORT_EDGE:
+                if not at_min_resolution:
                     previous_edge = current_edge
                     current_edge = max(
                         _MIN_WEBP_SHORT_EDGE,
-                        int((current_edge * 0.85) // 10) * 10,
+                        int((current_edge * 0.90) // 10) * 10,
                     )
                     continue
                 if quality > _WEBP_MIN_QUALITY:
@@ -671,7 +671,7 @@ def _convert_to_webp(
                     current_edge,
                     upper_oversized_edge or current_edge,
                 )
-                if current_edge <= _MIN_WEBP_SHORT_EDGE:
+                if at_min_resolution:
                     if quality > _WEBP_MIN_QUALITY:
                         previous_edge = current_edge
                         quality = _WEBP_MIN_QUALITY

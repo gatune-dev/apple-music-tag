@@ -203,6 +203,45 @@ def test_webp_conversion_balances_up_after_a_far_below_target_result(
     assert target.stat().st_size < motion_artwork._MAX_WEBP_BYTES
 
 
+def test_landscape_source_uses_quality_75_after_reaching_640_short_edge(
+    monkeypatch, tmp_path
+):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1600,
+            "height": 900,
+            "frames": [
+                {"best_effort_timestamp_time": "0.0"},
+                {"best_effort_timestamp_time": "1.0"},
+            ],
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        quality = int(command[command.index("-quality") + 1])
+        size = 21_000_000 if quality == 80 else 19_000_000
+        Path(command[-1]).write_bytes(b"x" * size)
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    assert len(commands) == 2
+    assert [int(c[c.index("-quality") + 1]) for c in commands] == [80, 75]
+    assert all(
+        "scale=1137:640" in c[c.index("-vf") + 1] for c in commands
+    )
+    assert target.stat().st_size == 19_000_000
+
+
 def test_webp_conversion_never_uses_quality_below_75_or_short_edge_below_640(
     monkeypatch, tmp_path
 ):
