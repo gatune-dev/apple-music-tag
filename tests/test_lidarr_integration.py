@@ -48,6 +48,10 @@ def test_featured_artist_is_extracted_from_track_title():
 def test_remix_artist_is_extracted_from_track_title():
     assert _artists_from_track_title("Song (Artist 1 Remix)") == ["Artist 1"]
     assert _artists_from_track_title("Song - Artist 2 Remix") == ["Artist 2"]
+    assert _artists_from_track_title("Song – Artist 3 Remix") == ["Artist 3"]
+    assert _artists_from_track_title("Song — Artist 4 Remix Edit") == ["Artist 4"]
+    assert _artists_from_track_title("Song (Artist 5 Remix Version)") == ["Artist 5"]
+    assert _artists_from_track_title("Song without remix credit") == []
 
 
 def test_title_artist_is_appended_after_existing_catalogue_artists():
