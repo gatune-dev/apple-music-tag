@@ -1240,7 +1240,9 @@ def test_review_album_appends_title_derived_featured_artist_before_writing(
     assert FakeTagAction.applied_files
     assert songs[0].artists == ["Example Artist", "Guest Artist"]
     assert songs[0].artist_values == ["Example Artist", "Guest Artist"]
-    assert (tmp_path / "01 - old one.m4a").is_file()
+    # Successful review finalizes filenames from the updated Apple Music titles.
+    assert (tmp_path / "01 - One Updated (feat. Guest Artist).m4a").is_file()
+    assert not (tmp_path / "01 - old one.m4a").exists()
     assert not any("Artist metadata safety check failed" in line for line in output)
 
 
