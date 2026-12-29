@@ -192,6 +192,7 @@ _MAX_WEBP_BYTES = 20_000_000
 _MIN_WEBP_SHORT_EDGE = 640
 _WEBP_TARGET_BYTES = 19_000_000
 _WEBP_INITIAL_MAX_EDGE = 1024
+_WEBP_RESOLUTION_STEPS = (1024, 900, 800, 720, 640)
 _WEBP_QUALITY = 80
 _WEBP_MIN_QUALITY = 75
 _WEBP_COMPRESSION_EFFORT = 2
@@ -453,7 +454,7 @@ def _conversion_attempts(
 ) -> list[tuple[int, int, int, int]]:
     """Return the bounded fallback ladder used by planning and diagnostics."""
     attempts: list[tuple[int, int, int, int]] = []
-    for max_edge in (1024, 900, 800, 720, 640):
+    for max_edge in _WEBP_RESOLUTION_STEPS:
         width, height = _webp_dimensions(source_width, source_height, max_edge)
         attempt = (_WEBP_QUALITY, _WEBP_COMPRESSION_EFFORT, width, height)
         if attempt not in attempts:
@@ -616,10 +617,10 @@ def _convert_to_webp(
                     progress_fn(result_message)
                 if not at_min_resolution:
                     previous_edge = current_edge
-                    current_edge = max(
-                        _MIN_WEBP_SHORT_EDGE,
-                        int((current_edge * 0.90) // 10) * 10,
-                    )
+                    lower_steps = [
+                        edge for edge in _WEBP_RESOLUTION_STEPS if edge < current_edge
+                    ]
+                    current_edge = max(lower_steps, default=_MIN_WEBP_SHORT_EDGE)
                     continue
                 if quality > _WEBP_MIN_QUALITY:
                     previous_edge = current_edge
@@ -679,17 +680,17 @@ def _convert_to_webp(
                     else:
                         break
                 else:
-                    estimated_edge = int(
-                        (
-                            current_edge
-                            * math.sqrt(_WEBP_TARGET_BYTES / output_size)
-                            * 0.90
-                        )
-                        // 10
-                    ) * 10
-                    next_edge = max(_MIN_WEBP_SHORT_EDGE, estimated_edge)
-                    if next_edge >= current_edge:
-                        next_edge = max(_MIN_WEBP_SHORT_EDGE, current_edge - 80)
+                    estimated_edge = (
+                        current_edge
+                        * math.sqrt(_WEBP_TARGET_BYTES / output_size)
+                        * 0.90
+                    )
+                    lower_steps = [
+                        edge
+                        for edge in _WEBP_RESOLUTION_STEPS
+                        if edge < current_edge and edge <= estimated_edge
+                    ]
+                    next_edge = max(lower_steps, default=_MIN_WEBP_SHORT_EDGE)
                     reason = (
                         f"output exceeds the strict 20 MB limit; jumping down to "
                         f"{next_edge}px rather than spending time on small quality changes"
