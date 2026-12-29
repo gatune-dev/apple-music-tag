@@ -4,7 +4,8 @@
 **Project state:** Source implementation in final validation; artist-credit rule implemented, real-album confirmation pending  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active development branch:** `feature/lidarr-integration`  
-**Latest branch head:** `3f1d05c` — Update Nova Tag project status for current source and acceptance phase
+**Latest source-code commit reviewed:** `3f1d05c` — Update Nova Tag project status for current source and acceptance phase  
+**Latest status-document commit:** `bd4d876` — Clarify Nova Tag artist-credit rule acceptance status
 
 Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. The track-title artist-credit rule is implemented; the next real-album run will confirm its output. The portable Windows build remains deferred until the source and focused tests are complete.
 
