@@ -380,6 +380,45 @@ def _composite_artist_credit_matches_subset(display: str, artists: list[str]) ->
     return match(0, 0, False)
 
 
+def _artists_from_track_title(title: str) -> list[str]:
+    """Extract explicit featured/remix artist names from a track title."""
+    import re
+
+    value = str(title or "").strip()
+    found: list[str] = []
+    featured = re.search(
+        r"\b(?:feat(?:uring)?|ft)\.?\s+(.+?)\s*[)\]]?\s*$",
+        value,
+        flags=re.IGNORECASE,
+    )
+    if featured:
+        credit_text = featured.group(1).strip(" \t()[]")
+        found.extend(
+            part.strip()
+            for part in re.split(r"\s*(?:,|&|\band\b)\s*", credit_text, flags=re.IGNORECASE)
+            if part.strip()
+        )
+
+    remix = re.search(
+        r"[([]\s*(.+?)\s+remix(?:\s+(?:edit|version))?\s*[)\]]\s*$",
+        value,
+        flags=re.IGNORECASE,
+    )
+    if remix:
+        name = remix.group(1).strip()
+        if name:
+            found.append(name)
+
+    result: list[str] = []
+    seen: set[str] = set()
+    for name in found:
+        key = _normalize_artist_credit(name)
+        if key and key not in seen:
+            result.append(name)
+            seen.add(key)
+    return result
+
+
 def _apply_artist_tag_policy(
     songs: list[Song],
     output_fn: Callable[[str], None],
@@ -406,6 +445,16 @@ def _apply_artist_tag_policy(
             raw_album_artists, song.album.album_artist_ids
         )
         song.album.album_artist_ids = list(dict.fromkeys(song.album.album_artist_ids))
+        # Add explicit contributor credits found in the title after catalogue credits.
+        title_credits = _artists_from_track_title(song.title)
+        known = {_normalize_artist_credit(name) for name in artists}
+        for credit in title_credits:
+            normalized = _normalize_artist_credit(credit)
+            if normalized and normalized not in known:
+                artists.append(credit)
+                known.add(normalized)
+        song.artists = artists
+
         if len(artists) < 2:
             continue
 
