@@ -100,7 +100,8 @@ The separate private repository [gatune-dev/soularr-private-repo](https://github
 - The Incomplete root is read from optional `[Slskd] incomplete_download_dir`; when omitted and the completed download path is named `Completed`, the sibling `Incomplete` directory is inferred.
 - After every selected album file has been moved successfully into Lidarr's download folder, Soularr attempts to remove the matching empty per-user/remote-folder directory shells.
 - Cleanup uses empty-directory removal only. Non-empty folders and unfinished files are deliberately preserved.
-- Regression tests were added for empty-folder cleanup, preservation of non-empty folders and rejection of parent traversal.
+- Regression tests were added for empty-folder cleanup, preservation of non-empty folders and rejection of parent traversal (test commit `e314aac`).
+- Runtime logging now explains when a non-empty Incomplete folder is deliberately retained because it may contain an unfinished or concurrent transfer (source commit `8e741a2`).
 - **Status:** implementation and regression tests are present in the private repository; the user's next Windows run is still required to confirm actual cleanup behaviour in the live slskd setup.
 
 The user's current paths are:
