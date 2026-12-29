@@ -4,10 +4,10 @@
 **Project state:** Source implementation in final validation; artist-credit rule implemented, real-album confirmation pending  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active development branch:** `feature/lidarr-integration`  
-**Latest source-code commit reviewed:** `0dc5ad9` — Restore MusicBrainz tag status regression coverage  
-**Latest status-document commit:** `bd4d876` — Clarify Nova Tag artist-credit rule acceptance status
+**Latest source-code commit reviewed:** `32b503e` — Preserve MusicBrainz artist ID alignment during credit normalization  
+**Latest status-document commit:** pending this update
 
-Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. The track-title artist-credit rule is implemented; the next real-album run will confirm its output. The portable Windows build remains deferred until the source and focused tests are complete.
+Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. The track-title artist-credit rule and its regression coverage are updated; current-branch test execution and real-album confirmation remain pending. The portable Windows build remains deferred until the source and focused tests are complete.
 
 ## Current state at a glance
 
@@ -18,7 +18,7 @@ Nova Tag's core tagging workflow and both artwork workflows are implemented, and
 | Animated artwork | Complete; user-confirmed | Conversion and playback are working. Previous Windows validation covered 1024×1024 animated WebP, 391 frames at 30 fps. |
 | Manual desktop workflow | Working; final validation ongoing | GUI, review flow, processing logs and copy-log actions are implemented. |
 | Lidarr integration | User-reported operational end-to-end | User reports the latest live test appears 100% successful. The next Lidarr album test is planned after the tagging defect is fixed. |
-| Track-title artist-credit rule | Implemented; real-world acceptance pending | Extracts featured and remix credits, appends missing names after catalogue credits, avoids duplicates, and applies the established ARTIST/ARTISTS policy. The JOYRYDE — BRAVE / Roger Montgomery case is the motivating example, not an outstanding defect. |
+| Track-title artist-credit rule | Implemented; automated re-test and real-world acceptance pending | Preserves a complete combined ARTIST display when ARTISTS already contains the same contributors; otherwise writes the full individual contributor list to both tags. Title-derived credits are appended after catalogue credits. MusicBrainz IDs are deduplicated only when their positional mapping to names is complete; partial ID lists are retained unchanged. |
 | Portable Windows application | Packaging foundation exists; final build pending | Build only after source fixes and focused acceptance tests. |
 | Release | Not ready | Do not describe the project as released or stable until full validation and portable acceptance are complete. |
 
@@ -30,7 +30,8 @@ Nova Tag's core tagging workflow and both artwork workflows are implemented, and
 - Metadata readback safeguards verify that standard `ARTIST` values and structured `ARTISTS` contributor values agree in content and order.
 - Existing richer artist and genre metadata is preserved where appropriate.
 - FLAC inputs are converted to ALAC M4A before tagging.
-- The current artist-credit policy represents every contributing artist individually in both `ARTIST` and `ARTISTS`, while preserving a complete combined `ARTIST` display when it already represents all contributors.
+- The artist-credit policy preserves a complete combined `ARTIST` display only when it represents exactly the contributors in `ARTISTS`; if `ARTISTS` has additional contributors or a title credit adds a missing contributor, both tags are written as the full individual list.
+- MusicBrainz artist IDs are kept paired with names when deduplicating known repeated identities. When the ID list is partial and cannot be mapped positionally to every name, the IDs are retained unchanged rather than independently deduplicated or shifted.
 - Static artwork retrieval/embedding and animated artwork conversion/playback are user-confirmed working.
 
 ### Lidarr integration
@@ -78,8 +79,8 @@ After the tagging defect is fixed and source/test acceptance is complete:
 
 ## Immediate next steps
 
-1. Run the full Windows test suite against the current branch head.
-2. Confirm the BRAVE artist-credit output (Roger Montgomery appended after existing catalogue credits in both ARTIST and ARTISTS).
+1. Run the full Windows test suite against the current branch head after pulling the latest commits.
+2. Confirm the next real album's artist tags and MusicBrainz IDs.
 3. Test another Lidarr album and inspect its tagging results.
 4. Build and validate the portable Windows application.
 5. Only then prepare a beta/release candidate.
