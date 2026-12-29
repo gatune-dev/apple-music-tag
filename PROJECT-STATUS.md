@@ -20,7 +20,7 @@ Nova Tag's core Apple Music tagging workflow, static and animated artwork workfl
 | Animated artwork | Complete; user-confirmed | Conversion and playback work; prior Windows validation covered 1024×1024 animated WebP, 391 frames at 30 fps. |
 | Manual desktop workflow | Implemented; working | GUI, review flow, processing logs and copy-log actions are implemented. |
 | Lidarr integration | User-confirmed operational end-to-end | Event handling, queueing, recovery and imported-track readiness checks are implemented. |
-| Automated regression suite | <badge>455 passed</badge> | User ran the full suite on the current branch head on 2026-12-29. |
+| Automated regression suite | **455 passed** | User ran the full suite on the current branch head on 2026-12-29. |
 | Portable Windows application | Not yet packaged and accepted | Packaging foundation exists; clean-folder and relocated-folder validation remain. |
 | Release | Not ready | Do not call Nova Tag released or stable until portable acceptance is complete. |
 
