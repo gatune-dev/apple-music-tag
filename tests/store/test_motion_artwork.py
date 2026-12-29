@@ -626,7 +626,9 @@ def test_real_ffmpeg_encoder_can_reduce_to_24fps(tmp_path):
 def test_real_ffmpeg_encoder_preserves_non_square_webp_dimensions(tmp_path):
     ffmpeg = motion_artwork.resolve_executable("ffmpeg")
     ffprobe = motion_artwork.resolve_executable("ffprobe")
-    assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    assert ffmpeg is not None and ffprobe is not None, (
+        "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    )
 
     source = tmp_path / "source-portrait-ratio.mp4"
     subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
