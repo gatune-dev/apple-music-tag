@@ -11,19 +11,18 @@
 - The integration never moves accepted albums into the main Navidrome library or changes Lidarr monitoring state automatically.
 - The app must not assume a multi-PC or general multi-user deployment.
 
-## 2. Preventing Lidarr/Nova Tag write overlap
+## 2. MusicBrainz readiness check
 
-Lidarr's AlbumDownload event is the trigger, not proof that every metadata write has finished. Before calling the album-review/finalisation engine, the adapter applies a conservative settle gate:
+Lidarr's AlbumDownload event is the trigger, but the adapter checks the imported album's embedded tags before starting Nova Tag's review/finalisation engine. It does not use a fixed 60-second startup delay or a filesystem quiet-period/stability timer.
 
-1. Wait 60 seconds after the event.
-2. Observe every imported audio file's size, modified timestamp and creation/change timestamp.
-3. Require all imported tracks to remain unchanged for 30 continuous seconds. Poll every 5 seconds; any detected change restarts the quiet-period timer.
-4. Stop without modifying media if the tracks cannot settle within 15 minutes.
-5. Timing is configurable through `APIT_LIDARR_START_DELAY_SECONDS`, `APIT_LIDARR_STABLE_SECONDS`, `APIT_LIDARR_POLL_INTERVAL_SECONDS` and `APIT_LIDARR_STABILITY_TIMEOUT_SECONDS`. The start delay may be zero; stable period, polling interval and timeout must be positive.
+1. Resolve the album folder from the imported track paths and inspect every supported audio file in that folder (MP3, M4A and FLAC).
+2. Check whether each track has at least one embedded tag whose field name contains `musicbrainz`.
+3. If every track has a MusicBrainz tag and its tags can be read, pass the readiness check and start Nova Tag immediately. No six-second wait is added in this case.
+4. If one or more tracks lack a MusicBrainz tag, or their tags cannot be read, log the affected tracks and wait once for six seconds before continuing.
+5. The six-second fallback is a grace period, not a second readiness check: after it expires, the adapter continues to Nova Tag. It does not poll for tag arrival, re-check the tracks, monitor file sizes/timestamps, or time out waiting for a quiet period.
+6. The fallback delay is currently six seconds in the adapter. The former `APIT_LIDARR_START_DELAY_SECONDS`, `APIT_LIDARR_STABLE_SECONDS`, `APIT_LIDARR_POLL_INTERVAL_SECONDS` and `APIT_LIDARR_STABILITY_TIMEOUT_SECONDS` settings do not describe the current implementation.
 
-The default is intentionally conservative. The quiet-period check detects continuing writes; the initial grace period protects against work that begins shortly after the event. It is a practical filesystem-settling safeguard, not a guarantee against a separate writer starting arbitrarily later. Keep Lidarr's **Tag Audio Files with Metadata** setting at **For new downloads only** so it does not keep rewriting files after import. Do not configure another post-import metadata writer to run concurrently.
-
-A timeout or inaccessible/changed file stops the run before Nova Tag's review engine is called. Never proceed merely because the fixed delay elapsed.
+This tag-aware gate avoids an unnecessary wait when Lidarr's MusicBrainz tags are already present, while retaining a short fallback when they are not yet readable. It is not a guarantee that another writer has finished or will not start later. Keep Lidarr's **Tag Audio Files with Metadata** setting at **For new downloads only** and do not configure another post-import metadata writer to run concurrently.
 
 ## 3. Process identity and permissions
 
@@ -48,7 +47,9 @@ Use synthetic paths and controlled environment variables to cover:
 - Duplicate paths and repeated event delivery.
 - Test event versus actual AlbumDownload event; test event must not claim that media processing was validated.
 - Path values containing unsupported delimiters or malformed quoting.
-- Settle timer starts after the event, resets when any imported track changes, and times out without invoking album processing.
+- MusicBrainz readiness gate: all supported audio files tagged means immediate continuation with no sleep; any missing/unreadable track produces exactly one six-second fallback wait before continuation.
+- The readiness check examines all supported audio files in the resolved album folder, not only the paths supplied in the event.
+- Verify that the fallback does not claim to re-check tag arrival or guarantee that later writes have stopped.
 
 ## 5. Non-interactive review behaviour
 
@@ -79,4 +80,4 @@ Use synthetic paths and controlled environment variables to cover:
 - NEEDS_REVIEW and failure exit codes are handled distinctly by Lidarr.
 - Test event is accurately described as a runtime/permission test, not a media-processing proof.
 - No automatic move to the main Navidrome library or Lidarr unmonitor action occurs.
-- A real Lidarr import confirms its MusicBrainz writes have settled before Nova Tag starts, and no later Lidarr tag rewrite occurs.
+- A real Lidarr import confirms the MusicBrainz readiness rule behaves as documented and that no later Lidarr tag rewrite occurs.
