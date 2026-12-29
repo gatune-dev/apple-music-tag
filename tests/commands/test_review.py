@@ -712,7 +712,7 @@ def test_review_album_accepts_manual_url_when_search_finds_no_candidates(
 
 def test_artist_tag_policy_expands_single_lead_artist_from_structured_credits():
     songs = _sample_songs()
-    songs[0].artists = ["Chase & Status", "Suku"]
+    songs[0].artists = ["Chase & Status", "Suku", "Suku"]
     songs[0].artist = "Chase & Status"
     songs[0].album.album_artist = "Chase & Status"
     songs[0].artist_ids = ["chase-id", "guest-id", "guest-id"]
@@ -763,6 +763,33 @@ def test_artist_tag_policy_expands_partial_composite_and_includes_all_contributo
     assert songs[0].artist_ids == ["sustance-id", "visages-id", "phoebe-freya-id"]
     assert songs[0].album.album_artists == ["Sustance"]
     assert any("expanded ARTIST credits" in line for line in output)
+
+
+def test_artist_tag_policy_preserves_partial_musicbrainz_ids_when_adding_title_credit():
+    songs = _sample_songs()
+    songs[0].title = "Track (feat. Extra Artist)"
+    songs[0].artist = "Lead Artist"
+    songs[0].artists = ["Lead Artist", "Catalogue Guest"]
+    songs[0].artist_ids = ["lead-mbid", "guest-mbid"]
+    songs[0].album.album_artists = ["Album Artist", "Additional Album Artist"]
+    songs[0].album.album_artist_ids = ["album-mbid"]
+
+    changed = review._apply_artist_tag_policy(songs, lambda _: None)
+
+    assert changed == 1
+    assert songs[0].artist_values == [
+        "Lead Artist", "Catalogue Guest", "Extra Artist"
+    ]
+    assert songs[0].artists == [
+        "Lead Artist", "Catalogue Guest", "Extra Artist"
+    ]
+    # No ID is fabricated for the title-only artist, and existing IDs are not
+    # deduplicated or shifted when their list is shorter than the contributor list.
+    assert songs[0].artist_ids == ["lead-mbid", "guest-mbid"]
+    assert songs[0].album.album_artists == [
+        "Album Artist", "Additional Album Artist"
+    ]
+    assert songs[0].album.album_artist_ids == ["album-mbid"]
 
 
 def test_artist_tag_policy_does_not_split_ampersand_inside_an_artist_name():
