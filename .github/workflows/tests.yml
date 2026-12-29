@@ -3,6 +3,12 @@
 name: Tests
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/apit/store/motion_artwork.py"
+      - "tests/store/test_motion_artwork.py"
+      - ".github/workflows/tests.yml"
   workflow_dispatch:
 
 jobs:

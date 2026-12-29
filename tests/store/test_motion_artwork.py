@@ -163,6 +163,121 @@ def test_webp_conversion_preserves_640_short_edge_and_does_not_upscale():
     assert all(width <= 480 and height <= 320 for _, _, width, height in small)
 
 
+def test_way_oversized_first_encode_jumps_to_720_and_24fps(
+    monkeypatch, tmp_path
+):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    frames = [
+        {"best_effort_timestamp_time": str(index / 30)}
+        for index in range(61)
+    ]
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1600,
+            "height": 1600,
+            "frames": frames,
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+    validations = []
+
+    def fake_run(command):
+        commands.append(command)
+        size = 26_000_000 if len(commands) == 1 else 19_000_000
+        Path(command[-1]).write_bytes(b"x" * size)
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(
+        motion_artwork,
+        "_validate_animation",
+        lambda path, **kwargs: validations.append(kwargs),
+    )
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    first_filter = commands[0][commands[0].index("-vf") + 1]
+    second_filter = commands[1][commands[1].index("-vf") + 1]
+    assert first_filter.startswith("scale=1024:1024")
+    assert second_filter.startswith("fps=24,scale=720:720")
+    assert validations[0]["expected_fps"] is None
+    assert validations[1]["expected_fps"] == 24
+    assert validations[1]["expected_frames"] is None
+    assert target.stat().st_size == 19_000_000
+
+
+def test_slightly_oversized_first_encode_does_not_reduce_fps(
+    monkeypatch, tmp_path
+):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    target = tmp_path / "cover-animated.webp"
+    frames = [
+        {"best_effort_timestamp_time": str(index / 30)}
+        for index in range(61)
+    ]
+    monkeypatch.setattr(
+        motion_artwork,
+        "_probe_video",
+        lambda *args: {
+            "width": 1600,
+            "height": 1600,
+            "frames": frames,
+            "duration_seconds": 2.0,
+        },
+    )
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        size = 22_000_000 if len(commands) == 1 else 19_000_000
+        Path(command[-1]).write_bytes(b"x" * size)
+
+    monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
+    motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
+
+    assert len(commands) == 2
+    assert all(
+        not command[command.index("-vf") + 1].startswith("fps=")
+        for command in commands
+    )
+    assert target.stat().st_size == 19_000_000
+
+
+def test_animation_validator_accepts_24fps_timing():
+    path = Path("unused-animation.webp")
+    path.write_bytes(_valid_webp_loop_fixture(frame_durations=(42, 42, 42)))
+    try:
+        info = motion_artwork._validate_animation(
+            path,
+            expected_duration=0.126,
+            expected_fps=24,
+        )
+        assert len(info["frame_durations"]) == 3
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_animation_validator_rejects_wrong_reduced_fps_timing():
+    path = Path("unused-animation.webp")
+    path.write_bytes(_valid_webp_loop_fixture(frame_durations=(33, 33, 33)))
+    try:
+        with pytest.raises(RuntimeError, match="24 FPS"):
+            motion_artwork._validate_animation(
+                path,
+                expected_duration=0.099,
+                expected_fps=24,
+            )
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def test_webp_conversion_balances_up_after_a_far_below_target_result(
     monkeypatch, tmp_path
 ):

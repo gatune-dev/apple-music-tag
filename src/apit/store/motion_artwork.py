@@ -191,7 +191,10 @@ def _run_ffmpeg(command: list[str]) -> None:
 _MAX_WEBP_BYTES = 20_000_000
 _MIN_WEBP_SHORT_EDGE = 640
 _WEBP_TARGET_BYTES = 19_000_000
+_WEBP_AGGRESSIVE_FALLBACK_BYTES = 25_000_000
 _WEBP_INITIAL_MAX_EDGE = 1024
+_WEBP_AGGRESSIVE_FALLBACK_EDGE = 720
+_WEBP_FALLBACK_FPS = 24
 _WEBP_RESOLUTION_STEPS = (1024, 900, 800, 720, 640)
 _WEBP_QUALITY = 80
 _WEBP_MIN_QUALITY = 75
@@ -256,6 +259,23 @@ def _frame_timestamps(frames: list[Any]) -> list[float]:
         except (KeyError, ValueError) as error:
             raise RuntimeError("Could not validate animation frame timing.") from error
     return timestamps
+
+
+def _median_frame_rate(timestamps: list[float]) -> float | None:
+    intervals = sorted(
+        later - earlier
+        for earlier, later in zip(timestamps, timestamps[1:])
+        if later > earlier
+    )
+    if not intervals:
+        return None
+    middle = len(intervals) // 2
+    median_interval = (
+        intervals[middle]
+        if len(intervals) % 2
+        else (intervals[middle - 1] + intervals[middle]) / 2
+    )
+    return 1 / median_interval if median_interval > 0 else None
 
 
 def _has_alpha(pixel_format: Any) -> bool:
@@ -381,6 +401,7 @@ def _validate_animation(
     expected_duration: float | None = None,
     expected_dimensions: tuple[int, int] | None = None,
     expected_frame_durations: list[float] | None = None,
+    expected_fps: float | None = None,
     expected_alpha: bool | None = None,
     max_bytes: int = _MAX_WEBP_BYTES,
 ) -> dict[str, Any]:
@@ -427,6 +448,23 @@ def _validate_animation(
         )
     ):
         raise RuntimeError("Animation frame timing changed during conversion.")
+    if expected_fps is not None:
+        expected_fps_frames = round(expected_duration * expected_fps) if expected_duration else None
+        if expected_fps_frames is not None and abs(frames - expected_fps_frames) > 1:
+            raise RuntimeError(
+                f"Animation frame count at {expected_fps:g} FPS is unexpected "
+                f"({frames}; expected approximately {expected_fps_frames})."
+            )
+        expected_interval = 1 / expected_fps
+        if any(
+            abs(duration - expected_interval) > 0.005
+            for duration in frame_durations[:-1]
+        ):
+            raise RuntimeError(
+                f"Animation frame timing does not match the requested {expected_fps:g} FPS."
+            )
+        if frame_durations[-1] <= 0 or frame_durations[-1] > expected_interval + 0.05:
+            raise RuntimeError("The final reduced-frame-rate interval is invalid.")
     if expected_alpha and not info["has_alpha"]:
         raise RuntimeError("Animated WebP lost source transparency.")
     return info
@@ -507,11 +545,13 @@ def _convert_to_webp(
         for index, timestamp in enumerate(source_offsets[:-1])
     ]
     source_frame_durations.append(source_duration - source_offsets[-1])
+    source_fps = _median_frame_rate(source_timestamps)
     source_has_alpha = _has_alpha(source_probe.get("pix_fmt"))
 
     source_long_edge = max(source_width, source_height)
     maximum_edge = min(source_long_edge, _WEBP_INITIAL_MAX_EDGE)
     current_edge = maximum_edge
+    current_fps: int | None = None
     quality = _WEBP_QUALITY
     previous_edge: int | None = None
     upper_oversized_edge: int | None = None
@@ -540,7 +580,8 @@ def _convert_to_webp(
             attempt_message = (
                 f"Optimising animated cover (attempt {index}/{_WEBP_MAX_ATTEMPTS}; "
                 f"quality {quality}; effort {_WEBP_COMPRESSION_EFFORT}; "
-                f"{width}x{height})…"
+                f"{width}x{height}; "
+                f"{current_fps or (round(source_fps) if source_fps else 'source')} FPS)…"
             )
             if progress_fn is not None:
                 progress_fn(attempt_message)
@@ -558,9 +599,15 @@ def _convert_to_webp(
                 "0:v:0",
                 "-an",
                 "-vf",
-                (
-                    f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
-                    f"flags={_WEBP_SCALE_FLAGS}"
+                ",".join(
+                    filter_parts := (
+                        ([f"fps={current_fps}"] if current_fps is not None else [])
+                        + [
+                            f"scale={width}:{height}:"
+                            f"force_original_aspect_ratio=decrease:"
+                            f"flags={_WEBP_SCALE_FLAGS}"
+                        ]
+                    )
                 ),
                 "-fps_mode",
                 "passthrough",
@@ -585,10 +632,13 @@ def _convert_to_webp(
                 # size estimation is based only on a structurally valid result.
                 _validate_animation(
                     candidate,
-                    expected_frames=source_frames,
+                    expected_frames=(source_frames if current_fps is None else None),
                     expected_duration=source_duration,
                     expected_dimensions=(width, height),
-                    expected_frame_durations=source_frame_durations,
+                    expected_frame_durations=(
+                        source_frame_durations if current_fps is None else None
+                    ),
+                    expected_fps=current_fps,
                     expected_alpha=source_has_alpha,
                     max_bytes=(
                         _MAX_WEBP_BYTES
@@ -609,7 +659,8 @@ def _convert_to_webp(
                 candidate.unlink(missing_ok=True)
                 result_message = (
                     f"Animated cover attempt {index} failed at {width}x{height} "
-                    f"(quality {quality}; output {output_size / 1_000_000:.2f} MB): "
+                    f"(quality {quality}; FPS {current_fps or 'source'}; "
+                    f"output {output_size / 1_000_000:.2f} MB): "
                     f"{error}"
                 )
                 logging.getLogger(__name__).warning(result_message)
@@ -631,7 +682,8 @@ def _convert_to_webp(
             result_message = (
                 f"Animated cover attempt {index} produced "
                 f"{output_size / 1_000_000:.2f} MB at {width}x{height} "
-                f"(quality {quality}; effort {_WEBP_COMPRESSION_EFFORT})."
+                f"(quality {quality}; FPS {current_fps or 'source'}; "
+                f"effort {_WEBP_COMPRESSION_EFFORT})."
             )
             logging.getLogger(__name__).info(result_message)
             if progress_fn is not None:
@@ -672,7 +724,27 @@ def _convert_to_webp(
                     current_edge,
                     upper_oversized_edge or current_edge,
                 )
-                if at_min_resolution:
+                if (
+                    index == 1
+                    and output_size > _WEBP_AGGRESSIVE_FALLBACK_BYTES
+                ):
+                    current_edge = min(
+                        maximum_edge, _WEBP_AGGRESSIVE_FALLBACK_EDGE
+                    )
+                    if source_fps is not None and source_fps > 24.5:
+                        current_fps = _WEBP_FALLBACK_FPS
+                    previous_edge = maximum_edge
+                    reason = (
+                        f"first encode is over "
+                        f"{_WEBP_AGGRESSIVE_FALLBACK_BYTES / 1_000_000:.0f} MB; "
+                        f"jumping directly to a {current_edge}px long edge"
+                        + (
+                            f" and {_WEBP_FALLBACK_FPS} FPS"
+                            if current_fps is not None
+                            else ""
+                        )
+                    )
+                elif at_min_resolution:
                     if quality > _WEBP_MIN_QUALITY:
                         previous_edge = current_edge
                         quality = _WEBP_MIN_QUALITY
