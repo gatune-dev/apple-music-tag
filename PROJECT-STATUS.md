@@ -1,111 +1,119 @@
 # Nova Tag — Project Status
 
 **Last updated:** 2026-12-29  
-**Project state:** Core workflows implemented; automated suite green; real-world artist-credit acceptance confirmed; final portable release validation remains  
-**Repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
-**Active branch:** `feature/lidarr-integration`  
-**Latest verified source/test commit:** `9e1e56b`  
-**Latest user-reported automated test:** `455 passed in 4.29s`
+**Project state:** Core workflow implemented and validated; portable Windows packaging remains outstanding  
+**Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
+**Active development branch:** `feature/lidarr-integration`  
+**Latest branch head:** `9e1e56b` — Assert finalized filename in featured-artist review test  
+**Latest user-reported automated test run:** **455 passed, 0 failed** (Windows, Python 3.13; 4.29 seconds)  
+**Latest real-album acceptance:** **PASS** — JOYRYDE, *BRAVE*; Roger Montgomery added to both `ARTIST` and `ARTISTS` on tracks 7 and 15
 
-This file is the single authoritative description of the current project. Superseded plans and snapshots belong under `docs/history/`; do not leave completed work listed as an active goal.
+Nova Tag's core Apple Music tagging workflow, static and animated artwork workflows, review process, and Lidarr integration are implemented. The artist-credit policy has now passed both the full automated test suite and a real-world album test. Static and animated artwork are user-confirmed working, and the Lidarr hand-off has been reported operational end-to-end. The remaining major project goal is to build and validate the portable Windows application.
 
-## Current features and status
+## Current state at a glance
 
-| Area | Current status | Evidence / remaining work |
+| Area | State | Notes |
 |---|---|---|
-| Apple Music catalogue matching and tagging | Implemented and working | Real albums have been processed successfully; metadata is written and verified. |
-| Artist-credit normalization | Implemented; real-world acceptance confirmed | The BRAVE album by JOYRYDE was successfully fixed. Roger Montgomery was added individually to both `ARTIST` and `ARTISTS` on tracks 7 and 15. |
-| Static cover retrieval and embedding | Complete; user-confirmed | Retrieval, fallback handling and embedding have succeeded in real album processing. |
-| Animated cover conversion | Complete; user-confirmed | Animated WebP conversion and playback work. Previous Windows validation covered 1024×1024, 391 frames at 30 fps; original MP4 is retained. |
-| Manual desktop workflow | Implemented and operational | Album selection/review/processing, timestamped logs and copy-log actions are implemented. |
-| Lidarr integration | Operational; user-confirmed | Event handling, file-settling/readiness checks, shared processing, queue/recovery handling and diagnostics are implemented. User has reported successful real-world operation. |
-| Portable Windows packaging | Build foundation implemented; final acceptance pending | A consolidated release build and clean-folder/relocated-folder acceptance remain. |
-| Release readiness | Not yet complete | Do not call this a stable release until the final portable acceptance and release preparation are complete. |
+| Apple Music metadata matching and tagging | Implemented; automated and real-album validation passed | The current Windows test run is 455/455. |
+| Artist-credit normalization | Validated | *BRAVE* confirmed Roger Montgomery individually in both artist tags on tracks 7 and 15. |
+| Static artwork | Complete; user-confirmed | Catalogue artwork retrieval and embedding work. |
+| Animated artwork | Complete; user-confirmed | Conversion and playback work; prior Windows validation covered 1024×1024 animated WebP, 391 frames at 30 fps. |
+| Manual desktop workflow | Implemented; working | GUI, review flow, processing logs and copy-log actions are implemented. |
+| Lidarr integration | User-confirmed operational end-to-end | Event handling, queueing, recovery and imported-track readiness checks are implemented. |
+| Automated regression suite | <badge>455 passed</badge> | User ran the full suite on the current branch head on 2026-12-29. |
+| Portable Windows application | Not yet packaged and accepted | Packaging foundation exists; clean-folder and relocated-folder validation remain. |
+| Release | Not ready | Do not call Nova Tag released or stable until portable acceptance is complete. |
 
-## Artist-credit policy — current expected behaviour
+## Current features
 
-The policy is implemented and has passed both the automated suite and the user's BRAVE real-album test.
+### Apple Music tagging and review
 
-- A complete combined `ARTIST` display is preserved when it represents exactly the contributors already listed individually in `ARTISTS`.
-- No contributor may be hidden: if a title credit identifies an artist missing from the tags, append that artist and write every contributor individually in both `ARTIST` and `ARTISTS`.
+- Matches local albums to Apple Music catalogue editions and writes the selected metadata.
+- Supports review before committing changes, with metadata readback/safety checks.
+- Preserves richer existing artist and genre metadata where appropriate.
+- Converts FLAC inputs to ALAC M4A before tagging.
+- Applies explicit-content metadata from Apple Music.
+- Supports static square artwork retrieval/embedding and animated artwork conversion/playback.
+- Provides processing logs and copy-log actions.
+
+### Artist-credit policy
+
+The rule is implemented and now accepted on a real album:
+
+- Preserve a combined `ARTIST` display when it already represents exactly the contributors individually present in `ARTISTS`.
+- Never leave a contributor hidden: if a valid title credit identifies an artist missing from the tags, append that artist and write every contributor individually in both `ARTIST` and `ARTISTS`.
 - If `ARTISTS` contains an additional contributor absent from `ARTIST`, normalize both tags to the complete individual contributor list.
-- Preserve catalogue contributor order; append title-derived contributors after catalogue artists and avoid duplicates.
-- Preserve distinct same-name artists when MusicBrainz IDs identify separate entities.
+- Preserve catalogue contributor order; append title-derived contributors after catalogue credits.
+- Avoid duplicates while preserving distinct same-name artists when MusicBrainz IDs identify separate entities.
 - Do not split actual artist names containing ampersands.
-- Keep MusicBrainz IDs aligned with their artist names. Partial or malformed ID lists are retained rather than independently deduplicated or shifted.
-- Ambiguous or unmatched display credits must fail safely before source files are modified.
+- Preserve MusicBrainz IDs only when their name/ID mapping is reliable; retain partial ID lists without shifting identities.
+- Reject ambiguous or unmatched display credits safely before modifying source files.
 
-Supported title-credit parsing includes featured/featuring credits and supported remix-title forms. Regression tests cover the normalization rules, parsing, ordering, duplicates, ambiguity and MusicBrainz ID alignment.
+**Real-world acceptance:** JOYRYDE — *BRAVE* completed successfully. Roger Montgomery was added to both `ARTIST` and `ARTISTS` on tracks 7 and 15. This confirms the title-derived featured-artist rule works on a real album.
 
-**Real-world confirmation:** JOYRYDE — *BRAVE*: Roger Montgomery was correctly added to both `ARTIST` and `ARTISTS` for tracks 7 and 15. The user confirmed the result is working as intended.
+### Lidarr integration
 
-## Automated testing
+The user reports the integrated Lidarr workflow is operational end-to-end. Implemented capabilities include:
 
-**Test result: 455 passed · 0 failed.**
+- Lidarr event handling and imported-track path validation;
+- connection discovery/testing and GUI setup/diagnostics;
+- a shared album-processing path for manual and Lidarr-triggered work;
+- history polling, event deduplication and recovery;
+- a durable FIFO queue for deferred imports;
+- explicit per-album consent and separation of fresh imports from previously deferred work;
+- cancellation and safe handling of interrupted processing;
+- visible processing state and timestamped, copyable diagnostic logs;
+- a MusicBrainz-tag readiness check for imported tracks.
 
-The user pulled commit `9e1e56b` on `feature/lidarr-integration` and ran:
+**MusicBrainz readiness rule:** inspect every supported audio track for at least one embedded MusicBrainz tag field. If every track has one, continue immediately. If any track has no MusicBrainz field or cannot be inspected, wait exactly six seconds once and then continue. Do not require particular MusicBrainz identifiers, wait for a quiet period, or ask the user to approve missing tags.
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q --tb=short
-```
+Nova Tag must not move accepted albums into the main music library or change Lidarr monitoring state automatically.
 
-Result: **455 passed in 4.29 seconds**.
+## Automated validation
 
-This is a user-confirmed Windows test run against the current branch commit. It verifies the automated suite; it is recorded separately from real-album acceptance and final release acceptance.
+- **2026-12-29:** User pulled commit `9e1e56b` and ran:
+  ```text
+  455 passed in 4.29s
+  ```
+- The one failure from the preceding 454-pass run was a stale test expectation. Successful review correctly renames tracks from the updated Apple Music title; the test was corrected to assert the finalized filename.
+- The current branch's complete Windows test suite is user-confirmed green.
+- No separate GitHub Actions run was returned for the latest test-only commit. The 455-pass result is the user's local Windows run, not a CI claim.
 
-## Lidarr workflow and safety
+## Current goals
 
-The implemented integration includes:
+1. Build the consolidated portable Windows application.
+2. Test startup from a clean folder and from a different/relocated folder.
+3. Validate manual tagging, review, artwork and Lidarr hand-off using the portable build.
+4. Confirm bundled runtime/dependencies and operation outside the development environment.
+5. Prepare release notes and checksums only after portable acceptance succeeds.
 
-- Lidarr event handling and imported-track path validation.
-- Connection discovery/testing and GUI setup diagnostics.
-- Shared album processing for manual and Lidarr-triggered work.
-- File-settling and MusicBrainz-tag readiness checks.
-- Event/history polling, deduplication and recovery.
-- A durable FIFO queue for deferred imports.
-- Explicit per-album consent and separation of fresh imports from previously deferred work.
-- Cancellation and safe handling of interrupted processing.
-- Visible processing state and timestamped, copyable diagnostic logs.
+## Current barriers
 
-The MusicBrainz readiness check inspects every supported audio track for at least one embedded MusicBrainz tag field. If every track has one, processing continues immediately. If any track has none or cannot be inspected, it waits exactly six seconds once and then continues. It does not require specific identifiers or a quiet-period delay.
+- No known blocking defect remains in the artist-credit policy or the automated test suite.
+- The portable Windows application has not yet been built and accepted from a clean/relocated environment.
+- Do not prepare a release candidate until portable acceptance is complete.
 
-Nova Tag must not move accepted albums into the main Navidrome library or change Lidarr monitoring state automatically. Use copied/staged albums for tests; never use development tests to modify original library files.
+## Related intake workflow — Soularr
 
-## Adjacent intake workflow — Soularr
+The separate private repository [gatune-dev/soularr-private-repo](https://github.com/gatune-dev/soularr-private-repo) contains the current Soularr script. Its current source includes post-move cleanup for the slskd `Incomplete` tree:
 
-Soularr is maintained separately in the private repository [gatune-dev/soularr-private-repo](https://github.com/gatune-dev/soularr-private-repo), not in this Nova Tag codebase.
+- The Incomplete root is read from optional `[Slskd] incomplete_download_dir`; when omitted and the completed download path is named `Completed`, the sibling `Incomplete` directory is inferred.
+- After every selected album file has been moved successfully into Lidarr's download folder, Soularr attempts to remove the matching empty per-user/remote-folder directory shells.
+- Cleanup uses empty-directory removal only. Non-empty folders and unfinished files are deliberately preserved.
+- Regression tests were added for empty-folder cleanup, preservation of non-empty folders and rejection of parent traversal.
+- **Status:** implementation and regression tests are present in the private repository; the user's next Windows run is still required to confirm actual cleanup behaviour in the live slskd setup.
 
-A cleanup change has been committed to Soularr's `main` branch:
+The user's current paths are:
+- slskd Incomplete: `E:\Navidrome\Tools\Lidarr\Incoming\Incomplete`
+- slskd Completed: `E:\Navidrome\Tools\Lidarr\Incoming\Completed`
+- Lidarr Music Control: `E:\Navidrome\Tools\Lidarr\Music Control`
 
-- Commits: `550d688` and `b15294e`.
-- After all selected album files have been moved successfully to Lidarr's download folder, Soularr attempts to remove the corresponding empty folder shells left in slskd's `Incomplete` tree.
-- It infers a sibling folder named `Incomplete` when the configured slskd download directory is named `Completed`.
-- An explicit `[Slskd] incomplete_download_dir` setting can override that inference.
-- Cleanup uses empty-directory removal only. It never recursively deletes files, so non-empty folders containing unfinished or other transfers are preserved.
+## Development and safety rules
 
-**Validation state:** implementation committed; user-side pull/run and confirmation are still pending. Do not mark this cleanup as accepted until the user verifies it on Windows.
-
-## Remaining goals
-
-1. Produce one consolidated portable Windows build after source development is complete.
-2. Test startup from a clean folder and a different/relocated folder.
-3. Validate manual tagging and the Lidarr handoff using the portable build.
-4. Confirm bundled runtime/dependencies and integration paths work outside the development environment.
-5. Prepare release notes and checksums after acceptance succeeds.
-
-## Current barriers and validation gaps
-
-- Final portable build and clean-folder/relocated-folder acceptance have not been completed.
-- The Soularr Incomplete-folder cleanup has not yet been tested by the user; its current status is implementation committed, not behaviour confirmed.
-- No fresh CI result is being claimed for the latest Nova Tag commit. The verified automated result is the user's Windows run above.
-
-There is no outstanding known blocker in the artist-credit implementation: automated tests and the BRAVE real-album test both succeeded.
-
-## Development workflow and project controls
-
-- Keep `feature/lidarr-integration` as the active Nova Tag development branch.
-- Keep routine work source-first; do not rebuild or distribute the portable executable for every code change.
-- Keep this root file current and move superseded status snapshots/plans into `docs/history/`.
-- Distinguish implementation, automated test coverage, user-confirmed behaviour and final release acceptance.
-- Avoid unnecessary GitHub Actions runs and large artifact downloads.
-- Do not modify the user's original music as part of development or acceptance.
+- Keep this file as the single authoritative, current Nova Tag status. Put historical snapshots and superseded milestones under `docs/history/`.
+- Use `feature/lidarr-integration` for coordinated Nova Tag source work; do not silently switch repository accounts or workspaces.
+- Keep routine development source-first. Do not rebuild or distribute the portable executable for every code change.
+- Use copied/staged albums for testing. Do not alter or delete the user's original music as part of development or acceptance.
+- Deferred Lidarr imports must remain idle until explicitly resumed. Cancellation must not silently restart processing.
+- Nova Tag must not move albums into the main music library or change Lidarr monitoring state automatically.
+- Distinguish implemented code, automated test coverage, user-confirmed real-world behaviour and final release acceptance.
