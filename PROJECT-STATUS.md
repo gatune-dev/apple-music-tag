@@ -41,7 +41,7 @@ Supported title-credit parsing includes featured/featuring credits and supported
 
 ## Automated testing
 
-<badge color="success">455 passed · 0 failed</badge>
+**Test result: 455 passed · 0 failed.**
 
 The user pulled commit `9e1e56b` on `feature/lidarr-integration` and ran:
 
