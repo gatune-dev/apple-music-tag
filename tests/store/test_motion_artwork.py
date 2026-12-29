@@ -343,7 +343,9 @@ def test_landscape_source_uses_quality_75_after_reaching_640_short_edge(
         Path(command[-1]).write_bytes(b"x" * size)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
 
     assert len(commands) == 2
@@ -381,7 +383,9 @@ def test_webp_conversion_never_uses_quality_below_75_or_short_edge_below_640(
         Path(command[-1]).write_bytes(b"x" * size)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
 
     qualities = [int(c[c.index("-quality") + 1]) for c in commands]
