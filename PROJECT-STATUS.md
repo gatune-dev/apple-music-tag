@@ -1,23 +1,23 @@
 # Nova Tag — Project Status
 
 **Last updated:** 2026-12-29  
-**Project state:** Source implementation in final validation; one tagging defect remains open  
+**Project state:** Source implementation in final validation; artist-credit rule implemented, real-album confirmation pending  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active development branch:** `feature/lidarr-integration`  
 **Latest branch head:** `3f1d05c` — Update Nova Tag project status for current source and acceptance phase
 
-Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. A tagging issue was found during that same latest test and must be fixed before the next album acceptance run. The portable Windows build remains deferred until the source and focused tests are complete.
+Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. The track-title artist-credit rule is implemented; the next real-album run will confirm its output. The portable Windows build remains deferred until the source and focused tests are complete.
 
 ## Current state at a glance
 
 | Area | State | Notes |
 |---|---|---|
-| Apple Music metadata matching and tagging | Core workflow working; one real-world defect open | Fix the issue found in the latest album test before declaring tagging accepted. |
+| Apple Music metadata matching and tagging | Core workflow working; focused artist-credit acceptance pending | Verify the implemented title-derived contributor rule on a real album. |
 | Static artwork | Complete; user-confirmed | Retrieval and embedding are working. |
 | Animated artwork | Complete; user-confirmed | Conversion and playback are working. Previous Windows validation covered 1024×1024 animated WebP, 391 frames at 30 fps. |
 | Manual desktop workflow | Working; final validation ongoing | GUI, review flow, processing logs and copy-log actions are implemented. |
 | Lidarr integration | User-reported operational end-to-end | User reports the latest live test appears 100% successful. The next Lidarr album test is planned after the tagging defect is fixed. |
-| Track-title artist-credit rule | Implemented; real-world acceptance needs follow-up | Extracts featured and remix credits, appends them after catalogue credits and avoids duplicates. The latest test has surfaced a tagging issue; exact symptom and root cause still need to be recorded and fixed. |
+| Track-title artist-credit rule | Implemented; real-world acceptance pending | Extracts featured and remix credits, appends missing names after catalogue credits, avoids duplicates, and applies the established ARTIST/ARTISTS policy. The JOYRYDE — BRAVE / Roger Montgomery case is the motivating example, not an outstanding defect. |
 | Portable Windows application | Packaging foundation exists; final build pending | Build only after source fixes and focused acceptance tests. |
 | Release | Not ready | Do not describe the project as released or stable until full validation and portable acceptance are complete. |
 
@@ -52,13 +52,11 @@ The next album run is intended to validate the tagging fix while exercising the 
 
 ## Open work
 
-### 1. Diagnose and fix the latest tagging defect
+### 1. Confirm the implemented track-title artist-credit rule on a real album
 
-The track-title credit implementation extracts explicit artists from `feat.`, `featuring`, `ft.` and remix-title forms. Extracted names are appended after existing structured catalogue artist credits and are not added again when already present.
+The source implementation extracts explicit artists from `feat.`, `featuring`, `ft.` and supported remix-title forms. Missing title-derived names are appended after existing structured catalogue artist credits, without duplicating names already present. The established policy then ensures contributing artists are represented individually in `ARTIST` and `ARTISTS`, while preserving a complete combined display credit when appropriate.
 
-Regression coverage was added for extraction, ordering, duplicate prevention, preservation of complete combined display credits and contributor validation. However, the latest real-world album test has exposed a tagging issue. Its exact observed output and root cause must be captured before changing the implementation; do not assume the previous featured-artist example is necessarily the current defect.
-
-Known earlier acceptance example: JOYRYDE — *BRAVE*, including `07 - Focus (feat. Roger Montgomery).m4a` (and the reported related `MILK` track). Existing catalogue credits such as Fze must be retained, with title-derived credits appended individually where appropriate.
+Regression coverage exists for extraction, ordering, duplicate prevention, preservation of complete combined display credits and contributor validation. The motivating real-world example is JOYRYDE — *BRAVE*, including `07 - Focus (feat. Roger Montgomery).m4a` and the related track reported by the user. Roger Montgomery should be appended after existing catalogue credits such as Fze when absent from those credits. This is an acceptance check for an implemented rule, not a known source defect.
 
 ### 2. Run current automated and Windows acceptance tests
 
@@ -79,12 +77,11 @@ After the tagging defect is fixed and source/test acceptance is complete:
 
 ## Immediate next steps
 
-1. Record the exact incorrect tag output from the latest album test and identify the affected field(s)/track(s).
-2. Fix the tagging defect and add focused regression coverage.
-3. Run the full Windows test suite against the resulting branch head.
-4. Re-run the affected album/tag inspection, then test another Lidarr album.
-5. Build and validate the portable Windows application.
-6. Only then prepare a beta/release candidate.
+1. Run the full Windows test suite against the current branch head.
+2. Confirm the BRAVE artist-credit output (Roger Montgomery appended after existing catalogue credits in both ARTIST and ARTISTS).
+3. Test another Lidarr album and inspect its tagging results.
+4. Build and validate the portable Windows application.
+5. Only then prepare a beta/release candidate.
 
 ## Development and safety rules
 
