@@ -5,7 +5,7 @@
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active development branch:** `feature/lidarr-integration`  
 **Latest source-code commit reviewed:** `32b503e` — Preserve MusicBrainz artist ID alignment during credit normalization  
-**Latest status-document commit:** pending this update
+**Latest status-document commit:** `1b71740` — Document artist-credit policy and pending validation accurately
 
 Nova Tag's core tagging workflow and both artwork workflows are implemented, and static/animated artwork are user-confirmed working. The latest real-world Lidarr test indicates that the Lidarr integration is now operational end-to-end. The track-title artist-credit rule and its regression coverage are updated; current-branch test execution and real-album confirmation remain pending. The portable Windows build remains deferred until the source and focused tests are complete.
 
@@ -56,13 +56,13 @@ The next album run is intended to validate the tagging fix while exercising the 
 
 ### 1. Confirm the implemented track-title artist-credit rule on a real album
 
-The source implementation extracts explicit artists from `feat.`, `featuring`, `ft.` and supported remix-title forms. Missing title-derived names are appended after existing structured catalogue artist credits, without duplicating names already present. The established policy then ensures contributing artists are represented individually in `ARTIST` and `ARTISTS`, while preserving a complete combined display credit when appropriate.
+The source implementation extracts explicit artists from `feat.`, `featuring`, `ft.` and supported remix-title forms. Missing title-derived names are appended after existing structured catalogue artist credits, without duplicating names already present. If the combined `ARTIST` display already represents every contributor in `ARTISTS`, it is preserved. If `ARTISTS` contains any contributor absent from `ARTIST`, or a title-derived contributor must be added, both `ARTIST` and `ARTISTS` are normalized to the complete individual list. MusicBrainz IDs remain attached to their known contributors; no IDs are invented for title-only credits.
 
-Regression coverage exists for extraction, ordering, duplicate prevention, preservation of complete combined display credits and contributor validation. The motivating real-world example is JOYRYDE — *BRAVE*, including `07 - Focus (feat. Roger Montgomery).m4a` and the related track reported by the user. Roger Montgomery should be appended after existing catalogue credits such as Fze when absent from those credits. This is an acceptance check for an implemented rule, not a known source defect.
+Regression coverage covers extraction, ordering, duplicate prevention, preservation of complete combined display credits, extra contributors present only in `ARTISTS`, title-derived additions, same-name distinct MBID identities, safe rejection of ambiguous credits, and preservation of partial MusicBrainz ID lists. The motivating real-world example is JOYRYDE — *BRAVE*, including `07 - Focus (feat. Roger Montgomery).m4a`. Real-album confirmation remains pending.
 
 ### 2. Run current automated and Windows acceptance tests
 
-- The latest recorded full Windows test result is **450 passed, 10 skipped, 0 failed** on commit `fcba2df`. That result predates later changes and does not validate the current branch head.
+- The latest user-reported full Windows test run before the latest updates was **454 collected: 445 passed, 9 failed, 0 skipped**. Those failures prompted test expectation corrections and the current MusicBrainz ID-alignment safeguard. No full test run has yet been reported for the current branch head.
 - GitHub Actions currently has no recorded run for branch head `3f1d05c`. The latest listed branch workflow run is older (run #188, 2026-12-28) and concluded with failure. Therefore the current head has no verified green CI result.
 - Run the full Windows test suite after pulling the final tagging fix, then repeat the real-album tagging check and the next Lidarr album test.
 - Distinguish automated test results from user-confirmed real-world behaviour; do not claim the latest code passes until the run is actually completed.
