@@ -554,7 +554,7 @@ def _validate_artist_contributor_values(song) -> None:
         raise ValueError(
             "ARTIST and ARTISTS contributor values differ: "
             f"ARTIST={expected_artist_values!r}, ARTISTS={expected_artists!r}. "
-            "Every contributing artist must be written individually, in the same order."
+            "Every contributor must be represented in both tags; a complete combined ARTIST display is allowed when ARTISTS contains all individual values."
         )
 
 
