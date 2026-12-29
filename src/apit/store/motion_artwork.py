@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -23,6 +24,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from apit.store.dependencies import resolve_executable
+from apit.store.apple_music_cache import load_cached_bytes, save_cached_bytes
 
 _APPLE_ORIGIN = "https://music.apple.com"
 _TOKEN_PAGE = f"{_APPLE_ORIGIN}/us/album/1693323844"
@@ -761,12 +763,6 @@ def create_animated_cover(
             legacy_video.replace(original_video)
         return existing[0]
 
-    if progress_fn is not None:
-        progress_fn("Getting animated cover details from Apple Music…")
-    hls_url = _motion_hls_url(album_id, storefront)
-    if hls_url is None:
-        return None
-
     ffmpeg_path = ffmpeg or resolve_executable("ffmpeg")
     ffprobe_path = ffprobe or resolve_executable("ffprobe")
     if not ffmpeg_path or not ffprobe_path:
@@ -775,12 +771,81 @@ def create_animated_cover(
             "FFmpeg dependency before enabling motion covers."
         )
 
-    best_hls_url = _select_highest_quality_hls_variant(hls_url)
-    if progress_fn is not None:
-        progress_fn("Getting animated cover video from Apple Music…")
-    source_path = _retrieve_source_video(
-        ffmpeg_path, ffprobe_path, best_hls_url, folder, album_id, storefront
-    )
+    cache_identity = f"{storefront.lower()}:{album_id}"
+    source_path = _source_video_path(folder)
+    cached_video = load_cached_bytes("motion-artwork", cache_identity)
+    if cached_video is None:
+        legacy_video = _legacy_source_video_cache_path(album_id, storefront)
+        temporary_source = source_path.with_name(
+            f".{source_path.name}.legacy-cache-tmp"
+        )
+        try:
+            if (
+                legacy_video.is_file()
+                and legacy_video.stat().st_size >= 1024
+                and time.time() - legacy_video.stat().st_mtime
+                <= 30 * 24 * 60 * 60
+            ):
+                legacy_bytes = legacy_video.read_bytes()
+                temporary_source.write_bytes(legacy_bytes)
+                _validate_source_video(ffprobe_path, ffmpeg_path, temporary_source)
+                if not source_path.exists():
+                    temporary_source.replace(source_path)
+                else:
+                    temporary_source.unlink(missing_ok=True)
+                save_cached_bytes("motion-artwork", cache_identity, legacy_bytes)
+                cached_video = legacy_bytes
+                logging.info(
+                    "Migrated the existing cached Apple Music motion master "
+                    "for album %s.",
+                    album_id,
+                )
+        except Exception as error:
+            temporary_source.unlink(missing_ok=True)
+            logging.warning(
+                "Ignoring invalid legacy motion-artwork cache for album %s: %s",
+                album_id,
+                error,
+            )
+    if cached_video is not None and not source_path.exists():
+        temporary_source = source_path.with_name(f".{source_path.name}.cache-tmp")
+        try:
+            temporary_source.write_bytes(cached_video)
+            _validate_source_video(ffprobe_path, ffmpeg_path, temporary_source)
+            temporary_source.replace(source_path)
+        except Exception as error:
+            temporary_source.unlink(missing_ok=True)
+            logging.warning(
+                "Ignoring invalid cached Apple Music motion artwork for album %s: %s",
+                album_id,
+                error,
+            )
+            cached_video = None
+    if cached_video is not None and source_path.is_file():
+        logging.info(
+            "Restored cached Apple Music animated artwork master for album %s.",
+            album_id,
+        )
+    else:
+        if progress_fn is not None:
+            progress_fn("Getting animated cover details from Apple Music…")
+        hls_url = _motion_hls_url(album_id, storefront)
+        if hls_url is None:
+            return None
+        best_hls_url = _select_highest_quality_hls_variant(hls_url)
+        if progress_fn is not None:
+            progress_fn("Getting animated cover video from Apple Music…")
+        source_path = _retrieve_source_video(
+            ffmpeg_path, ffprobe_path, best_hls_url, folder, album_id, storefront
+        )
+        try:
+            save_cached_bytes(
+                "motion-artwork", cache_identity, source_path.read_bytes()
+            )
+        except (OSError, ValueError) as error:
+            logging.warning(
+                "Could not save Apple Music motion-artwork cache: %s", error
+            )
 
     with tempfile.TemporaryDirectory(prefix="nova-motion-") as temp_dir:
         if progress_fn is not None:

@@ -21,6 +21,7 @@ from urllib.parse import urlencode, urlsplit
 from mutagen import File as MutagenFile
 
 from apit.errors import ApitStoreConnectionError
+from apit.store.apple_music_cache import get_json
 
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
 ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
@@ -498,15 +499,18 @@ def _request_json(url: str) -> Mapping[str, Any]:
     parsed_url = urlsplit(url)
     if parsed_url.scheme != "https" or not parsed_url.hostname:
         raise ValueError("Metadata lookup URLs must use HTTPS.")
-    request = urllib.request.Request(  # noqa: S310 - URL scheme is validated above.
-        url, headers={"User-Agent": "Apit-Nova-Tagger/0.1.0 (metadata lookup)"}
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310
-            payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise ApitStoreConnectionError(str(exc)) from exc
-    return payload if isinstance(payload, Mapping) else {}
+    def fetch() -> Mapping[str, Any]:
+        request = urllib.request.Request(  # noqa: S310 - URL scheme is validated above.
+            url, headers={"User-Agent": "Apit-Nova-Tagger/0.1.0 (metadata lookup)"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310
+                payload = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise ApitStoreConnectionError(str(exc)) from exc
+        return payload if isinstance(payload, Mapping) else {}
+
+    return get_json(url, fetch)
 
 
 @dataclass(frozen=True)

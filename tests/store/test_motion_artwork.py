@@ -1,5 +1,4 @@
 from pathlib import Path
-import shutil
 import subprocess
 import json
 from email.message import Message
@@ -8,6 +7,14 @@ from urllib.error import HTTPError
 import pytest
 
 from apit.store import motion_artwork
+
+
+@pytest.fixture(autouse=True)
+def isolate_apple_music_cache(monkeypatch, tmp_path):
+    from apit.store import apple_music_cache
+
+    monkeypatch.setattr(apple_music_cache, "app_data_directory", lambda: tmp_path)
+    monkeypatch.setattr(apple_music_cache, "_maintenance_done", False)
 
 
 def test_create_animated_cover_uses_lossy_quality_80_and_validates_output(
@@ -277,10 +284,10 @@ def _valid_webp_loop_fixture(loop_count=0, frame_durations=(500, 500), *, alpha=
 
 
 def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
-    ffmpeg = shutil.which("ffmpeg")
-    ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
-        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+    ffmpeg = motion_artwork.resolve_executable("ffmpeg")
+    ffprobe = motion_artwork.resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+
     source = tmp_path / "source.mp4"
     subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
         [
@@ -318,10 +325,10 @@ def test_real_ffmpeg_encoder_produces_valid_bounded_animated_webp(tmp_path):
 
 
 def test_real_ffmpeg_encoder_preserves_non_square_webp_dimensions(tmp_path):
-    ffmpeg = shutil.which("ffmpeg")
-    ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
-        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+    ffmpeg = motion_artwork.resolve_executable("ffmpeg")
+    ffprobe = motion_artwork.resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+
     source = tmp_path / "source-portrait-ratio.mp4"
     subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
         [

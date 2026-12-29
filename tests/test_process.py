@@ -37,3 +37,30 @@ def test_run_hidden_preserves_explicit_creation_flags(monkeypatch):
     process.run_hidden(["tool"], creationflags=0x00000010)
 
     assert captured["creationflags"] == 0x00000010
+
+
+def test_run_hidden_cancellable_terminates_running_process():
+    import sys
+    import threading
+    import time
+
+    cancel_event = threading.Event()
+    timer = threading.Timer(0.2, cancel_event.set)
+    timer.start()
+    started = time.monotonic()
+    try:
+        try:
+            process.run_hidden_cancellable(
+                [sys.executable, "-c", "import time; time.sleep(10)"],
+                cancel_event=cancel_event,
+                capture_output=True,
+                text=True,
+            )
+        except InterruptedError as error:
+            assert "cancelled" in str(error).casefold()
+        else:
+            raise AssertionError("Expected the child process to be cancelled")
+    finally:
+        timer.cancel()
+
+    assert time.monotonic() - started < 5

@@ -8,16 +8,11 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import traceback
 
 from apit.command_result import CommandResult
 from apit.commands.review import review_album
 from apit.store.processing_state import ProcessingStateStore
-
-
-DEFAULT_START_DELAY_SECONDS = 60.0
-DEFAULT_STABLE_SECONDS = 30.0
-DEFAULT_POLL_INTERVAL_SECONDS = 5.0
-DEFAULT_STABILITY_TIMEOUT_SECONDS = 900.0
 
 
 def _normalise_environment(environment: Mapping[str, str]) -> dict[str, str]:
@@ -52,85 +47,76 @@ def _album_folder_from_event(environment: dict[str, str]) -> Path:
     return next(iter(parents))
 
 
-def _track_snapshot(paths: list[Path]) -> tuple[tuple[str, int, int, int], ...]:
-    """Return file identity, size and timestamps used to detect ongoing tag writes."""
-    snapshot = []
+def _album_musicbrainz_tag_status(
+    paths: list[Path] | tuple[Path, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return tracks missing any MusicBrainz field and tracks we cannot inspect.
+
+    No particular MusicBrainz field is required. Each audio file passes when
+    its embedded tag map contains at least one key whose name includes
+    "musicbrainz", regardless of the identifier type or value.
+    """
+    from mutagen import File as MutagenFile
+
+    missing = []
+    unreadable = []
     for path in paths:
-        stat = path.stat()
-        snapshot.append(
-            (str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        path = Path(path)
+        try:
+            audio = MutagenFile(path, easy=False)
+        except Exception:
+            unreadable.append(path.name)
+            continue
+        if audio is None:
+            unreadable.append(path.name)
+            continue
+        tags = getattr(audio, "tags", None)
+        has_musicbrainz = bool(
+            tags and any("musicbrainz" in str(key).casefold() for key in tags)
         )
-    return tuple(sorted(snapshot))
+        if not has_musicbrainz:
+            missing.append(path.name)
+    return tuple(missing), tuple(unreadable)
 
 
-def _wait_for_tracks_to_settle(
-    paths: list[Path],
+def _wait_for_musicbrainz_tags_or_delay(
+    paths: list[Path] | tuple[Path, ...],
     *,
-    start_delay: float = DEFAULT_START_DELAY_SECONDS,
-    stable_seconds: float = DEFAULT_STABLE_SECONDS,
-    poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
-    timeout: float = DEFAULT_STABILITY_TIMEOUT_SECONDS,
-    monotonic=time.monotonic,
+    album_folder: Path | None = None,
+    delay_seconds: float = 6.0,
     sleep=time.sleep,
     output_fn=print,
+    cancel_event=None,
 ) -> None:
-    """Wait through a grace period, then require every imported track to stay unchanged."""
-    if start_delay < 0 or stable_seconds <= 0 or poll_interval <= 0 or timeout <= 0:
-        raise ValueError(
-            "Lidarr settle timing values must be positive (delay may be zero)."
-        )
-    deadline = monotonic() + timeout
+    """Proceed immediately when all tracks have MusicBrainz tags; otherwise wait once."""
+    if delay_seconds < 0:
+        raise ValueError("MusicBrainz fallback delay cannot be negative.")
+    folder = album_folder or Path(paths[0]).parent
+    audio_extensions = {".mp3", ".m4a", ".flac"}
+    album_paths = sorted(
+        path for path in folder.rglob("*")
+        if path.is_file() and path.suffix.casefold() in audio_extensions
+    )
+    if not album_paths:
+        raise ValueError(f"No audio tracks were found in the imported album folder: {folder}")
+    missing, unreadable = _album_musicbrainz_tag_status(album_paths)
+    if not missing and not unreadable:
+        output_fn("MusicBrainz tag check passed for every track; starting Nova Tag immediately.")
+        return
+    if missing:
+        output_fn("Tracks without MusicBrainz tags: " + ", ".join(missing))
+    if unreadable:
+        output_fn("Tracks whose tags could not be inspected: " + ", ".join(unreadable))
     output_fn(
-        f"Waiting {start_delay:g}s after Lidarr import before checking for metadata writes..."
+        f"MusicBrainz tags are not yet present/readable on every track; "
+        f"waiting {delay_seconds:g} seconds once before processing."
     )
-    sleep(min(start_delay, max(0.0, deadline - monotonic())))
-    if monotonic() >= deadline:
-        raise TimeoutError("Timed out during the initial Lidarr metadata-settle delay.")
-
-    previous = _track_snapshot(paths)
-    stable_since = monotonic()
-    output_fn(
-        f"Checking {len(paths)} imported track(s) for {stable_seconds:g}s of uninterrupted file stability..."
-    )
-    while True:
-        now = monotonic()
-        if now - stable_since >= stable_seconds:
-            output_fn("Imported tracks are stable; Nova Tag processing may begin.")
-            return
-        remaining = deadline - now
-        if remaining <= 0:
-            raise TimeoutError(
-                f"Imported tracks did not remain stable for {stable_seconds:g}s "
-                f"within the {timeout:g}s timeout. No metadata changes were made by Nova Tag."
-            )
-        sleep(min(poll_interval, remaining))
-        current = _track_snapshot(paths)
-        now = monotonic()
-        if current != previous:
-            previous = current
-            stable_since = now
-            output_fn("Lidarr track files changed; restarting the stability timer.")
-
-
-def _settle_settings(environment: dict[str, str]) -> tuple[float, float, float, float]:
-    names_and_defaults = (
-        ("apit_lidarr_start_delay_seconds", DEFAULT_START_DELAY_SECONDS),
-        ("apit_lidarr_stable_seconds", DEFAULT_STABLE_SECONDS),
-        ("apit_lidarr_poll_interval_seconds", DEFAULT_POLL_INTERVAL_SECONDS),
-        ("apit_lidarr_stability_timeout_seconds", DEFAULT_STABILITY_TIMEOUT_SECONDS),
-    )
-    values = []
-    for name, default in names_and_defaults:
-        try:
-            value = float(environment.get(name, default))
-        except (TypeError, ValueError) as error:
-            raise ValueError(f"Invalid numeric Lidarr setting {name}.") from error
-        values.append(value)
-    if values[0] < 0 or any(value <= 0 for value in values[1:]):
-        raise ValueError(
-            "Lidarr settle settings must be positive; start delay may be zero."
-        )
-    return (values[0], values[1], values[2], values[3])
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Album processing was cancelled before the fallback wait.")
+    sleep(delay_seconds)
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Album processing was cancelled during the fallback wait.")
+    output_fn("Six-second MusicBrainz fallback wait finished; continuing with Nova Tag.")
 
 
 def _test_runtime_access() -> None:
@@ -144,19 +130,76 @@ def _test_runtime_access() -> None:
         pass
 
 
+
+def process_imported_album(
+    track_paths: list[Path] | tuple[Path, ...],
+    *,
+    interactive: bool = True,
+    select_candidate_fn=None,
+    output_fn=print,
+    progress_fn=None,
+    cancel_event=None,
+    skip_quiet_period: bool = False,
+    ready_callback=None,
+    confirm_missing_musicbrainz_fn=None,
+    conversion_quality: str = "alac",
+):
+    """Run the MusicBrainz readiness check and shared review engine for a Lidarr import."""
+    paths = [Path(path) for path in track_paths]
+    if not paths:
+        raise ValueError("Lidarr did not provide any imported audio-file paths.")
+    missing = [path for path in paths if not path.is_file()]
+    if missing:
+        raise ValueError(
+            "Lidarr supplied track paths that do not exist: "
+            + ", ".join(str(path) for path in missing)
+        )
+    parents = {path.parent.resolve() for path in paths}
+    if len(parents) != 1:
+        raise ValueError(
+            "Imported tracks are in more than one folder. Refusing to guess the album folder."
+        )
+    folder = next(iter(parents))
+    _wait_for_musicbrainz_tags_or_delay(
+        paths,
+        album_folder=folder,
+        output_fn=output_fn,
+        cancel_event=cancel_event,
+    )
+    if ready_callback is not None:
+        ready_callback()
+    _selected, result = review_album(
+        folder,
+        interactive=interactive,
+        state_store=ProcessingStateStore(),
+        output_fn=output_fn,
+        select_candidate_fn=select_candidate_fn,
+        progress_fn=progress_fn,
+        cancel_event=cancel_event,
+        conversion_quality=conversion_quality,
+    )
+    return result
+
+
 def main(environment: dict[str, str] | None = None) -> int:
-    """Run after Lidarr's album import, waiting for its tag writes to settle first."""
+    """Run after Lidarr import, using the MusicBrainz-tag check and short fallback wait."""
     source_environment = os.environ if environment is None else environment
     environment = _normalise_environment(source_environment)
     event = environment.get("lidarr_eventtype", "").casefold()
     if event == "test":
+        from apit.store.dependencies import app_data_directory
+
+        directory = app_data_directory()
+        print(f"Starting Nova Tag Lidarr test; runtime directory: {directory}")
         try:
             _test_runtime_access()
-        except OSError as error:
+        except Exception as error:
             print(
-                f"Nova Tagger runtime directory is not writable: {error}",
+                f"Nova Tagger runtime access test failed "
+                f"({type(error).__name__}): {error}",
                 file=sys.stderr,
             )
+            traceback.print_exc(file=sys.stderr)
             return 1
         print("Apit - Nova Tagger Lidarr script test succeeded.")
         return 0
@@ -166,15 +209,9 @@ def main(environment: dict[str, str] | None = None) -> int:
     try:
         tracks = _track_paths_from_event(environment)
         folder = _album_folder_from_event(environment)
-        start_delay, stable_seconds, poll_interval, timeout = _settle_settings(
-            environment
-        )
-        _wait_for_tracks_to_settle(
+        _wait_for_musicbrainz_tags_or_delay(
             tracks,
-            start_delay=start_delay,
-            stable_seconds=stable_seconds,
-            poll_interval=poll_interval,
-            timeout=timeout,
+            album_folder=folder,
             output_fn=print,
         )
     except (OSError, TimeoutError, ValueError) as error:

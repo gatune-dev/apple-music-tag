@@ -1,4 +1,4 @@
-"""Verified FLAC-to-ALAC conversion used after edition approval."""
+"""Verified FLAC-to-M4A conversion used after edition approval."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from apit.process import run_hidden
+from apit.process import run_hidden, run_hidden_cancellable
 import tempfile
 from typing import Any, NoReturn
 
@@ -98,13 +98,19 @@ def convert_flac_to_alac(
     *,
     ffmpeg: str | None = None,
     ffprobe: str | None = None,
+    cancel_event=None,
+    conversion_quality: str = "alac",
 ) -> list[ConversionResult]:
-    """Convert FLAC files to ALAC M4A, preserving and validating embedded cover art.
+    """Convert FLAC files to AAC 400 kbps or ALAC M4A with validated cover art.
 
     All executable and destination checks happen before the first conversion.
     Each temporary output is probed before it is atomically moved into place.
     Original FLAC files are deleted only after every requested conversion validates.
     """
+    quality = str(conversion_quality).strip().casefold()
+    if quality not in {"aac_400", "alac"}:
+        raise ValueError("Conversion quality must be 'aac_400' or 'alac'.")
+    expected_codec = "aac" if quality == "aac_400" else "alac"
     sources = [path for path in files if path.suffix.casefold() == ".flac"]
     if not sources:
         return []
@@ -134,41 +140,51 @@ def convert_flac_to_alac(
 
     results: list[ConversionResult] = []
     for source, destination in zip(sources, destinations, strict=True):
+        if cancel_event is not None and cancel_event.is_set():
+            for result in results:
+                result.output.unlink(missing_ok=True)
+            raise InterruptedError("FLAC conversion was cancelled; original FLAC files were retained.")
         # Inspect the source first so we can explicitly map attached cover art.
         # Executable paths are resolved explicitly; arguments are passed without a shell.
-        source_probe = run_hidden(  # noqa: S603 - trusted FFprobe executable and argument list.
-            [
-                ffprobe_path,
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=index,codec_type,codec_name,sample_rate,channels:stream_disposition=attached_pic",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "json",
-                str(source),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        source_metadata: dict[str, Any] = json.loads(source_probe.stdout)
-        source_streams = source_metadata.get("streams", [])
-        audio_streams = [
-            stream for stream in source_streams if stream.get("codec_type") == "audio"
-        ]
-        if not audio_streams:
-            raise RuntimeError(f"Could not inspect source audio stream: {source.name}")
-        source_stream = audio_streams[0]
-        source_duration = float(source_metadata.get("format", {}).get("duration", 0))
-        cover_streams = [
-            stream
-            for stream in source_streams
-            if stream.get("codec_type") == "video"
-            and int(stream.get("disposition", {}).get("attached_pic", 0)) == 1
-        ]
-
+        try:
+            source_probe = run_hidden(
+                [
+                    ffprobe_path,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=index,codec_type,codec_name,sample_rate,channels:stream_disposition=attached_pic",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "json",
+                    str(source),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            source_metadata: dict[str, Any] = json.loads(source_probe.stdout)
+            source_streams = source_metadata.get("streams", [])
+            audio_streams = [
+                stream for stream in source_streams if stream.get("codec_type") == "audio"
+            ]
+            if not audio_streams:
+                raise RuntimeError("No audio stream was found.")
+            source_stream = audio_streams[0]
+            source_duration = float(source_metadata.get("format", {}).get("duration", 0))
+            cover_streams = [
+                stream
+                for stream in source_streams
+                if stream.get("codec_type") == "video"
+                and int(stream.get("disposition", {}).get("attached_pic", 0)) == 1
+            ]
+        except Exception as error:
+            for result in results:
+                result.output.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"Could not inspect FLAC track {source.name}: {error}"
+            ) from error
         with tempfile.NamedTemporaryFile(
             prefix=f".{source.stem}.", suffix=".m4a", dir=source.parent, delete=False
         ) as temporary:
@@ -188,17 +204,34 @@ def convert_flac_to_alac(
             ]
             if cover_streams:
                 command.extend(["-map", f"0:{cover_streams[0]['index']}"])
-            command.extend(["-map_metadata", "0", "-c:a", "alac"])
+            command.extend(["-map_metadata", "0"])
+            if quality == "aac_400":
+                command.extend(["-c:a", "aac", "-b:a", "400k"])
+            else:
+                command.extend(["-c:a", "alac"])
             if cover_streams:
                 # FLAC cover art is already an image stream; copy it without re-encoding.
                 command.extend(["-c:v", "copy", "-disposition:v:0", "attached_pic"])
             command.extend(["-movflags", "+faststart", str(temporary_path)])
-            run_hidden(  # noqa: S603 - trusted FFmpeg executable and argument list.
-                command,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            if cancel_event is None:
+                run_hidden(  # noqa: S603 - trusted FFmpeg executable and argument list.
+                    command,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            else:
+                run_hidden_cancellable(  # noqa: S603 - trusted FFmpeg executable and argument list.
+                    command,
+                    cancel_event=cancel_event,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError(
+                    "FLAC conversion was cancelled; original FLAC files were retained."
+                )
             # FFmpeg's MP4 muxer drops these custom Vorbis comments, so preserve
             # and validate them explicitly before the FLAC source can be deleted.
             _preserve_original_release_tags(source, temporary_path)
@@ -225,9 +258,9 @@ def convert_flac_to_alac(
             output_audio = [
                 stream for stream in streams if stream.get("codec_type") == "audio"
             ]
-            if not output_audio or output_audio[0].get("codec_name") != "alac":
+            if not output_audio or output_audio[0].get("codec_name") != expected_codec:
                 _raise_conversion_error(
-                    f"Converted file did not validate as ALAC: {source.name}"
+                    f"Converted file did not validate as {expected_codec.upper()}: {source.name}"
                 )
             stream = output_audio[0]
             duration = float(metadata.get("format", {}).get("duration", 0))
@@ -253,16 +286,32 @@ def convert_flac_to_alac(
                 _raise_conversion_error(
                     f"Audio properties changed during conversion: {source.name}"
                 )
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError(
+                    "FLAC conversion was cancelled; original FLAC files were retained."
+                )
             temporary_path.replace(destination)
             results.append(
                 ConversionResult(source, destination, duration, sample_rate, channels)
             )
-        except Exception:
+        except Exception as error:
             temporary_path.unlink(missing_ok=True)
-            raise
+            for result in results:
+                result.output.unlink(missing_ok=True)
+            if isinstance(error, InterruptedError):
+                raise
+            raise RuntimeError(
+                f"FLAC track {source.name} failed conversion or validation: {error}"
+            ) from error
 
     # Album-wide safety gate: do not remove any source until every output has
     # passed validation and has been moved into its final destination.
+    if cancel_event is not None and cancel_event.is_set():
+        for result in results:
+            result.output.unlink(missing_ok=True)
+        raise InterruptedError(
+            "FLAC conversion was cancelled; original FLAC files were retained."
+        )
     for source in sources:
         source.unlink()
 

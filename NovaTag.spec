@@ -3,7 +3,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH)
-datas = copy_metadata("apit")
+datas = copy_metadata("apit") + [(str(ROOT / "Lidarr Custom Script.bat"), ".")]
 hiddenimports = (
     collect_submodules("apit")
     + collect_submodules("mutagen")

@@ -208,26 +208,8 @@ def test_file_tags() -> FileTags:
     return test_file_tags_data
 
 
-def pytest_addoption(parser):
-    parser.addoption(
-        "--runintegration",
-        action="store_true",
-        default=False,
-        help="run integration tests",
-    )
-
-
 def pytest_configure(config):
     config.addinivalue_line("markers", "integration: mark test as integration to run")
-
-
-def pytest_collection_modifyitems(config, items):
-    if config.getoption("--runintegration"):
-        return
-    skip_integration = pytest.mark.skip(reason="need --runintegration option to run")
-    for item in items:
-        if "integration" in item.keywords:
-            item.add_marker(skip_integration)
 
 
 def assert_dummy_test_album(album):
@@ -254,3 +236,22 @@ def assert_dummy_test_song(song):
     assert song.release_date == "2010-01-01T07:00:00Z"
     assert not song.compilation
     assert song.artwork_url == "cover-url"
+
+
+_UNEXPECTED_SKIPS: list[str] = []
+
+
+def pytest_runtest_logreport(report):
+    if report.skipped:
+        _UNEXPECTED_SKIPS.append(report.nodeid)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if not _UNEXPECTED_SKIPS:
+        return
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter is not None:
+        reporter.write_sep("!", "Unexpected skipped tests (the project requires zero skips)")
+        for nodeid in _UNEXPECTED_SKIPS:
+            reporter.write_line(nodeid)
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED

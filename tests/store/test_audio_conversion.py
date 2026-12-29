@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-import shutil
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -9,6 +8,7 @@ import pytest
 
 from apit.store import audio_conversion
 from apit.store.audio_conversion import convert_flac_to_alac
+from apit.store.dependencies import resolve_executable
 
 
 def test_flac_conversion_preserves_cover_art_and_deletes_source_after_validation(
@@ -189,12 +189,18 @@ def test_all_originals_are_retained_if_any_track_fails_validation(
         return SimpleNamespace(stdout=json.dumps(data))
 
     monkeypatch.setattr("apit.store.audio_conversion.subprocess.run", fake_run)
-    with pytest.raises(RuntimeError, match="did not validate as ALAC"):
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            r"FLAC track 02 - Bad\.flac failed conversion or validation.*"
+            r"did not validate as ALAC"
+        ),
+    ):
         convert_flac_to_alac([first, second], ffmpeg="ffmpeg", ffprobe="ffprobe")
 
     assert first.exists()
     assert second.exists()
-    assert first.with_suffix(".m4a").exists()
+    assert not first.with_suffix(".m4a").exists()
     assert not second.with_suffix(".m4a").exists()
 
 
@@ -220,17 +226,18 @@ def test_duplicate_m4a_destinations_are_rejected_before_conversion(
 
 @pytest.mark.integration
 def test_real_flac_conversion_preserves_original_release_date_and_year(tmp_path):
-    ffmpeg = shutil.which("ffmpeg")
-    ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
-        pytest.skip("FFmpeg and FFprobe are required for this integration test")
+    ffmpeg = resolve_executable("ffmpeg")
+    ffprobe = resolve_executable("ffprobe")
+    assert ffmpeg is not None and ffprobe is not None, (
+        "Install FFmpeg and FFprobe with `apit dependencies install ffmpeg` before running tests."
+    )
 
     from mutagen.mp4 import MP4
 
     from apit.file_types.mp4.atom_inspection import read_item_list_text_values
 
     source = tmp_path / "original.flac"
-    subprocess.run(  # noqa: S603 - Executable resolved with shutil.which; arguments are fixed.
+    subprocess.run(  # noqa: S603 - Executable resolved with Nova Tag dependency discovery; arguments are fixed.
         [
             ffmpeg,
             "-v",
@@ -270,3 +277,77 @@ def test_real_flac_conversion_preserves_original_release_date_and_year(tmp_path)
     raw_tags = read_item_list_text_values(results[0].output)
     assert raw_tags["----:com.apple.iTunes:ORIGINALDATE"] == ["2019-05-31"]
     assert raw_tags["----:com.apple.iTunes:ORIGINALYEAR"] == ["2019"]
+
+
+def test_flac_conversion_to_aac_400_validates_codec_and_bitrate(tmp_path, monkeypatch):
+    source = tmp_path / "track.flac"
+    source.write_bytes(b"flac placeholder")
+    monkeypatch.setattr(
+        audio_conversion, "_preserve_original_release_tags", lambda *args: None
+    )
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[0] == "ffmpeg":
+            Path(args[-1]).write_bytes(b"m4a placeholder")
+            return SimpleNamespace(stdout="")
+        is_source = str(source) in args
+        codec = "flac" if is_source else "aac"
+        data = {
+            "streams": [{
+                "index": 0,
+                "codec_type": "audio",
+                "codec_name": codec,
+                "sample_rate": "44100",
+                "channels": 2,
+                "disposition": {"attached_pic": 0},
+            }],
+            "format": {"duration": "180.0"},
+        }
+        return SimpleNamespace(stdout=json.dumps(data))
+
+    monkeypatch.setattr("apit.store.audio_conversion.subprocess.run", fake_run)
+    results = audio_conversion.convert_flac_to_alac(
+        [source], ffmpeg="ffmpeg", ffprobe="ffprobe", conversion_quality="aac_400"
+    )
+
+    assert len(results) == 1
+    assert results[0].output.exists()
+    assert not source.exists()
+    ffmpeg_args = calls[1]
+    assert ffmpeg_args[ffmpeg_args.index("-c:a") + 1] == "aac"
+    assert ffmpeg_args[ffmpeg_args.index("-b:a") + 1] == "400k"
+
+
+def test_aac_conversion_codec_mismatch_retains_original_flac(tmp_path, monkeypatch):
+    source = tmp_path / "track.flac"
+    source.write_bytes(b"flac placeholder")
+    monkeypatch.setattr(
+        audio_conversion, "_preserve_original_release_tags", lambda *args: None
+    )
+
+    def fake_run(args, **kwargs):
+        if args[0] == "ffmpeg":
+            Path(args[-1]).write_bytes(b"m4a placeholder")
+            return SimpleNamespace(stdout="")
+        data = {
+            "streams": [{
+                "index": 0,
+                "codec_type": "audio",
+                "codec_name": "flac" if str(source) in args else "alac",
+                "sample_rate": "44100",
+                "channels": 2,
+                "disposition": {"attached_pic": 0},
+            }],
+            "format": {"duration": "180.0"},
+        }
+        return SimpleNamespace(stdout=json.dumps(data))
+
+    monkeypatch.setattr("apit.store.audio_conversion.subprocess.run", fake_run)
+    with pytest.raises(RuntimeError, match="did not validate as AAC"):
+        audio_conversion.convert_flac_to_alac(
+            [source], ffmpeg="ffmpeg", ffprobe="ffprobe", conversion_quality="aac_400"
+        )
+    assert source.exists()
+    assert not source.with_suffix(".m4a").exists()

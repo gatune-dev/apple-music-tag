@@ -12,6 +12,14 @@ from apit.store.download import download_metadata
 from apit.store.download import generate_lookup_url
 
 
+@pytest.fixture(autouse=True)
+def isolate_apple_music_cache(monkeypatch, tmp_path):
+    from apit.store import apple_music_cache
+
+    monkeypatch.setattr(apple_music_cache, "app_data_directory", lambda: tmp_path)
+    monkeypatch.setattr(apple_music_cache, "_maintenance_done", False)
+
+
 @pytest.mark.parametrize(
     "url",
     [

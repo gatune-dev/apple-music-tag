@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 from urllib.parse import urlsplit
 
 from mutagen.mp4 import MP4
@@ -291,116 +292,232 @@ def _preserve_existing_artist_metadata(
         )
 
 
-def _validate_artist_credits(songs: list[Song]) -> None:
+def _validate_artist_credits(
+    songs: list[Song], files: tuple[Path, ...] | list[Path] | None = None
+) -> None:
     """Refuse to erase featured identities when structured credits are unavailable."""
     import re
 
-    for song in songs:
+    for index, song in enumerate(songs):
+        source_name = (
+            f" ({files[index].name})"
+            if files is not None and index < len(files)
+            else ""
+        )
+        track_label = f"Track {song.track_number}{source_name}"
+        title_credits = _artists_from_track_title(song.title)
+        combined_artists = list(song.artists)
+        known = {_normalize_artist_credit(name) for name in combined_artists}
+        for name in title_credits:
+            normalized = _normalize_artist_credit(name)
+            if normalized and normalized not in known:
+                combined_artists.append(name)
+                known.add(normalized)
         if (
             len(song.artists) == 1
             and song.artist.strip()
             and _normalize_artist_credit(song.artist)
             != _normalize_artist_credit(song.artists[0])
+            and not _composite_artist_credit_matches_subset(song.artist, combined_artists)
         ):
             raise ValueError(
-                f"Track {song.track_number} has display ARTIST {song.artist!r}, "
-                f"but only one structured artist identity is available "
-                f"({song.artists[0]!r}). The credit cannot be reconciled safely; "
+                f"{track_label} has display ARTIST {song.artist!r}, "
+                f"but its structured and title-derived artist identities "
+                f"({combined_artists!r}) cannot reconcile the credit safely; "
                 "existing files are unchanged."
             )
         has_feature_credit = re.search(
             r"\b(?:feat(?:uring)?|ft)\.?\b", song.title, flags=re.IGNORECASE
         )
-        if has_feature_credit and len(song.artists) < 2:
+        if has_feature_credit and len(combined_artists) < 2:
             raise ValueError(
-                f"Track {song.track_number} ({song.title!r}) includes a featured "
+                f"{track_label} ({song.title!r}) includes a featured "
                 "artist credit, but fewer than two individual artist identities "
                 "are available. Existing files will not be modified."
             )
 
 
-def _deduplicate_credit_names(names: list[str], artist_ids: list[str]) -> list[str]:
-    """Deduplicate names only when a complete positional identity map exists."""
+def _deduplicate_credit_names_and_ids(
+    names: list[str], artist_ids: list[str]
+) -> tuple[list[str], list[str]]:
+    """Deduplicate repeated identities only when names and IDs align completely.
+
+    Partial or malformed ID lists are retained verbatim: removing an ID without
+    a positional name mapping could silently attach it to the wrong contributor.
+    """
     if len(names) != len(artist_ids) or not all(artist_ids):
-        return list(names)
+        return list(names), list(artist_ids)
     seen: set[str] = set()
-    result: list[str] = []
+    result_names: list[str] = []
+    result_ids: list[str] = []
     for name, artist_id in zip(names, artist_ids, strict=True):
         if artist_id not in seen:
-            result.append(name)
+            result_names.append(name)
+            result_ids.append(artist_id)
             seen.add(artist_id)
+    return result_names, result_ids
+
+
+def _compact_artist_credit(value: str) -> str:
+    """Remove presentation joiners while retaining the artist-name characters."""
+    import re
+
+    value = re.sub(r"\b(?:feat(?:uring)?|ft)\.?(?=\s|$)", "", value, flags=re.IGNORECASE)
+    return "".join(character for character in value.casefold() if character.isalnum())
+
+
+def _composite_artist_credit_matches_subset(display: str, artists: list[str]) -> bool:
+    """Match a display credit to an ordered subset of known complete artist names.
+
+    Separators such as ampersands are presentation only. Matching whole known
+    names means an artist whose actual name contains an ampersand (for example
+    "Chase & Status") remains one identity and is never blindly split.
+    """
+    from functools import lru_cache
+
+    target = _compact_artist_credit(display)
+    names = [_compact_artist_credit(name) for name in artists]
+    if not target or not names or any(not name for name in names):
+        return False
+
+    @lru_cache(maxsize=None)
+    def match(artist_index: int, offset: int, matched: bool) -> bool:
+        if offset == len(target):
+            return matched
+        if artist_index >= len(names):
+            return False
+        # A display credit may omit later featured/contributing artists.
+        if match(artist_index + 1, offset, matched):
+            return True
+        name = names[artist_index]
+        return target.startswith(name, offset) and match(
+            artist_index + 1, offset + len(name), True
+        )
+
+    return match(0, 0, False)
+
+
+def _composite_artist_credit_matches_all(display: str, artists: list[str]) -> bool:
+    """Return whether a display ARTIST contains every structured artist in order."""
+    target = _compact_artist_credit(display)
+    names = [_compact_artist_credit(name) for name in artists]
+    return bool(target and names and all(names) and target == "".join(names))
+
+
+def _artists_from_track_title(title: str) -> list[str]:
+    """Extract explicit featured/remix artist names from a track title."""
+    import re
+
+    value = str(title or "").strip()
+    found: list[str] = []
+    featured = re.search(
+        r"\b(?:feat(?:uring)?|ft)\.?\s+(.+?)\s*[)\]]?\s*$",
+        value,
+        flags=re.IGNORECASE,
+    )
+    if featured:
+        credit_text = featured.group(1).strip(" \t()[]")
+        found.extend(
+            part.strip()
+            for part in re.split(r"\s*(?:,|&|\band\b)\s*", credit_text, flags=re.IGNORECASE)
+            if part.strip()
+        )
+
+    remix = re.search(
+        r"[([]\s*(.+?)\s+remix(?:\s+(?:edit|version))?\s*[)\]]\s*$",
+        value,
+        flags=re.IGNORECASE,
+    )
+    if remix is None:
+        remix = re.search(
+            r"[-–—]\s*(.+?)\s+remix(?:\s+(?:edit|version))?\s*$",
+            value,
+            flags=re.IGNORECASE,
+        )
+    if remix:
+        name = remix.group(1).strip()
+        if name:
+            found.append(name)
+
+    result: list[str] = []
+    seen: set[str] = set()
+    for name in found:
+        key = _normalize_artist_credit(name)
+        if key and key not in seen:
+            result.append(name)
+            seen.add(key)
     return result
 
 
-def _composite_artist_credit_covers(display: str, artists: list[str]) -> bool:
-    """Return whether every structured name appears as an ordered complete span."""
-    normalized_display = _normalize_artist_credit(display)
-    cursor = 0
-    for artist in artists:
-        name = _normalize_artist_credit(artist)
-        if not name:
-            return False
-        start = normalized_display.find(name, cursor)
-        while start >= 0:
-            end = start + len(name)
-            left_boundary = start == 0 or not normalized_display[start - 1].isalnum()
-            right_boundary = (
-                end == len(normalized_display) or not normalized_display[end].isalnum()
-            )
-            if left_boundary and right_boundary:
-                break
-            start = normalized_display.find(name, start + 1)
-        if start < 0:
-            return False
-        cursor = start + len(name)
-    return True
-
-
 def _apply_artist_tag_policy(
-    songs: list[Song], output_fn: Callable[[str], None]
+    songs: list[Song],
+    output_fn: Callable[[str], None],
+    files: tuple[Path, ...] | list[Path] | None = None,
 ) -> int:
     """Apply the user's preserve/expand/review rule without guessing at credits."""
     updated = 0
-    for song in songs:
+    for index, song in enumerate(songs):
+        source_name = (
+            f" ({files[index].name})"
+            if files is not None and index < len(files)
+            else ""
+        )
+        track_label = f"Track {song.track_number}{source_name}"
         song.artist_values = []
         # The structured-credit parser already deduplicates repeated identities.
         # Do not deduplicate names here: distinct MusicBrainz IDs can share a name.
         raw_artists = [name.strip() for name in song.artists if name.strip()]
-        artists = _deduplicate_credit_names(raw_artists, song.artist_ids)
+        artists, artist_ids = _deduplicate_credit_names_and_ids(
+            raw_artists, song.artist_ids
+        )
         song.artists = artists
-        song.artist_ids = list(dict.fromkeys(song.artist_ids))
+        song.artist_ids = artist_ids
         raw_album_artists = list(song.album.album_artists)
-        song.album.album_artists = _deduplicate_credit_names(
+        album_artists, album_artist_ids = _deduplicate_credit_names_and_ids(
             raw_album_artists, song.album.album_artist_ids
         )
-        song.album.album_artist_ids = list(dict.fromkeys(song.album.album_artist_ids))
+        song.album.album_artists = album_artists
+        song.album.album_artist_ids = album_artist_ids
+        # Add explicit contributor credits found in the title after catalogue credits.
+        title_credits = _artists_from_track_title(song.title)
+        known = {_normalize_artist_credit(name) for name in artists}
+        for credit in title_credits:
+            normalized = _normalize_artist_credit(credit)
+            if normalized and normalized not in known:
+                artists.append(credit)
+                known.add(normalized)
+        song.artists = artists
+
         if len(artists) < 2:
             continue
 
-        apple_artist = _normalize_artist_credit(song.artist)
-        if apple_artist and _composite_artist_credit_covers(song.artist, artists):
-            # Preserve a complete composite display credit byte-for-byte as supplied.
+        apple_artist = _compact_artist_credit(song.artist)
+        if apple_artist and _composite_artist_credit_matches_all(song.artist, artists):
+            # Preserve a complete combined ARTIST display when ARTISTS already
+            # carries every contributor as an individual value.
+            song.artist_values = [song.artist]
             continue
-
-        first_artist = _normalize_artist_credit(artists[0])
-        if apple_artist and apple_artist == first_artist:
-            # A single display name cannot disambiguate two distinct identities
-            # that happen to share the same credited name.
-            if (
-                sum(_normalize_artist_credit(name) == first_artist for name in artists)
-                > 1
-            ):
-                raise ValueError(
-                    f"Track {song.track_number} has multiple distinct artist identities "
-                    f"named {artists[0]!r}, but its ARTIST display credit is ambiguous. "
-                    "Review the artist credits before writing; existing files are unchanged."
+        if apple_artist and _composite_artist_credit_matches_subset(song.artist, artists):
+            # Every contributor is written individually in both ARTIST and
+            # ARTISTS. The display credit may legitimately omit featured names.
+            for name in artists:
+                compact_name = _compact_artist_credit(name)
+                identity_count = sum(
+                    _compact_artist_credit(other) == compact_name for other in artists
                 )
+                if identity_count > 1 and apple_artist.count(compact_name) < identity_count:
+                    raise ValueError(
+                        f"{track_label} has multiple distinct artist identities sharing "
+                        f"the same credited name {name!r}, but its ARTIST display "
+                        "credit cannot distinguish them. Review the credits before "
+                        "writing; existing files are unchanged."
+                    )
             song.artist_values = artists
             updated += 1
             continue
 
         raise ValueError(
-            f"Track {song.track_number} has ARTIST {song.artist!r}, which cannot be "
+            f"{track_label} has ARTIST {song.artist!r}, which cannot be "
             "confidently reconciled with the structured artist credits "
             f"{artists!r}. Review the credits before writing; existing files are unchanged."
         )
@@ -437,11 +554,27 @@ def _id3_txxx_values(tags, description: str) -> list[str]:
     ]
 
 
+def _validate_artist_contributor_values(song) -> None:
+    """Require the standard ARTIST and structured ARTISTS lists to agree."""
+    expected_artist_values = song.artist_values or [song.artist]
+    expected_artists = song.artists or [song.artist]
+    if expected_artist_values != expected_artists and not (
+        len(expected_artist_values) == 1
+        and _composite_artist_credit_matches_all(expected_artist_values[0], expected_artists)
+    ):
+        raise ValueError(
+            "ARTIST and ARTISTS contributor values differ: "
+            f"ARTIST={expected_artist_values!r}, ARTISTS={expected_artists!r}. "
+            "Every contributor must be represented in both tags; a complete combined ARTIST display is allowed when ARTISTS contains all individual values."
+        )
+
+
 def _verify_mp3_metadata(action: TagAction) -> dict[str, list[str]]:
     """Reopen an MP3 and verify every metadata field Nova Tag writes."""
     song = action.song
     if song is None:
         raise ValueError("MP3 metadata verification has no Song model.")
+    _validate_artist_contributor_values(song)
     audio = MP3(action.file)
     tags = audio.tags
     if tags is None:
@@ -533,6 +666,7 @@ def _verify_mp4_metadata(action: TagAction) -> dict[str, list[str]]:
         raise ValueError(
             f"Unsupported audio format for metadata verification: {action.file.suffix}"
         )
+    _validate_artist_contributor_values(song)
     # Inspect serialized ItemList payloads directly. This parser is independent
     # of Mutagen, the library used to write the tags.
     raw_atoms = read_item_list_data_atoms(action.file)
@@ -894,11 +1028,47 @@ def _rollback_staged_publish(
     return True
 
 
+def _run_cancellable(operation: Callable[[], object], cancel_event=None):
+    """Run a read-only blocking operation without freezing cancellation feedback."""
+    if cancel_event is None:
+        return operation()
+
+    completed = threading.Event()
+    outcome: dict[str, object] = {}
+
+    def run() -> None:
+        try:
+            outcome["value"] = operation()
+        except BaseException as error:
+            outcome["error"] = error
+        finally:
+            completed.set()
+
+    threading.Thread(
+        target=run,
+        name="NovaTagCancellableLookup",
+        daemon=True,
+    ).start()
+    while not completed.wait(0.1):
+        _raise_if_cancelled(cancel_event)
+    _raise_if_cancelled(cancel_event)
+    error = outcome.get("error")
+    if isinstance(error, BaseException):
+        raise error
+    return outcome.get("value")
+
+
+def _raise_if_cancelled(cancel_event) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Album processing was cancelled. No further changes will be made.")
+
+
 def _stage_tag_and_publish(
     actions: list[TagAction],
     planned_renames: list[tuple[Path, Path]],
     album_folder: Path,
     output_fn: Callable[[str], None],
+    cancel_event=None,
 ) -> tuple[Path, list[tuple[Path, Path]], list[Path], list[TagAction]]:
     """Tag and verify working copies, then publish them with originals recoverable."""
     transaction_dir = Path(
@@ -914,6 +1084,7 @@ def _stage_tag_and_publish(
         for index, (action, (original, target)) in enumerate(
             zip(actions, planned_renames, strict=True), start=1
         ):
+            _raise_if_cancelled(cancel_event)
             staged_folder = staged_root / f"{index:03d}"
             staged_folder.mkdir(parents=True)
             staged_file = staged_folder / original.name
@@ -970,15 +1141,18 @@ def _stage_tag_and_publish(
             staged_action.file = staged_target
             staged_actions.append(staged_action)
 
+        _raise_if_cancelled(cancel_event)
         backup_root.mkdir()
         for index, (original, _) in enumerate(planned_renames, start=1):
             backup = backup_root / f"{index:03d}-{original.name}"
             original.replace(backup)
             backups.append((backup, original))
 
+        _raise_if_cancelled(cancel_event)
         for (_, target), staged_action in zip(
             planned_renames, staged_actions, strict=True
         ):
+            _raise_if_cancelled(cancel_event)
             staged_action.file.replace(target)
             published.append(target)
             output_fn(f"Published validated file: {target.name}")
@@ -1007,7 +1181,8 @@ def review_album(
     *,
     input_fn=input,
     output_fn=print,
-    converter=convert_flac_to_alac,
+    converter=None,
+    conversion_quality: str = "alac",
     interactive: bool = True,
     state_store: ProcessingStateStore | None = None,
     force: bool = False,
@@ -1015,6 +1190,7 @@ def review_album(
     | None = None,
     preview_only: bool = False,
     progress_fn: Callable[[str], None] | None = None,
+    cancel_event=None,
 ) -> tuple[CandidateScore | None, CommandResult]:
     """Select an edition and either preview the plan or finalize the album.
 
@@ -1022,6 +1198,7 @@ def review_album(
     approval state, converts/deletes files, writes tags, renames tracks, or saves
     artwork to disk.
     """
+    _raise_if_cancelled(cancel_event)
     if state_store is not None and not force:
         inspected_album = inspect_local_album(folder)
         if state_store.is_completed(inspected_album, country):
@@ -1029,7 +1206,11 @@ def review_album(
                 "This album is already finalized and its output files are unchanged."
             )
             return None, CommandResult.SUCCESS
-    local_album, ranked = discover_album_editions(folder, country=country, limit=limit)
+    local_album, ranked = _run_cancellable(
+        lambda: discover_album_editions(folder, country=country, limit=limit),
+        cancel_event,
+    )
+    _raise_if_cancelled(cancel_event)
     output_fn(
         f"Local album: {local_album.artist or 'Unknown artist'} — {local_album.album}"
     )
@@ -1051,7 +1232,10 @@ def review_album(
             output_fn("Review cancelled. No files were changed.")
             return None, CommandResult.SUCCESS
         try:
-            selected = lookup_album_candidate_url(choice, local_album, country)
+            selected = _run_cancellable(
+                lambda: lookup_album_candidate_url(choice, local_album, country),
+                cancel_event,
+            )
         except (ValueError, TypeError, ApitStoreConnectionError) as error:
             output_fn(f"Apple Music URL validation failed: {error}")
             return None, CommandResult.FAIL
@@ -1104,8 +1288,11 @@ def review_album(
                     return None, CommandResult.SUCCESS
                 if isinstance(choice, str):
                     try:
-                        selected = lookup_album_candidate_url(
-                            choice, local_album, country
+                        selected = _run_cancellable(
+                            lambda: lookup_album_candidate_url(
+                                choice, local_album, country
+                            ),
+                            cancel_event,
                         )
                     except (ValueError, TypeError, ApitStoreConnectionError) as error:
                         output_fn(f"Apple Music URL validation failed: {error}")
@@ -1159,12 +1346,18 @@ def review_album(
         )
         return None, CommandResult.FAIL
 
+    _raise_if_cancelled(cancel_event)
     output_fn("Retrieving metadata for the selected edition...")
     try:
-        songs = to_songs(selected.candidate.url)
+        songs = _run_cancellable(
+            lambda: to_songs(selected.candidate.url), cancel_event
+        )
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(f"Metadata retrieval failed: {error}. No files were changed.")
         return None, CommandResult.FAIL
+    _raise_if_cancelled(cancel_event)
     if not songs:
         output_fn(
             "The selected edition returned no track metadata. No files were changed."
@@ -1200,31 +1393,46 @@ def review_album(
             return None, CommandResult.FAIL
         matched_songs.append(song)
 
+    _raise_if_cancelled(cancel_event)
     output_fn("Retrieving square artwork from the Apple/iTunes catalogue...")
     try:
-        artwork = to_artwork(songs, 100000)
+        artwork = _run_cancellable(
+            lambda: to_artwork(songs, 100000), cancel_event
+        )
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(f"Artwork retrieval failed: {error}. No files were changed.")
         return None, CommandResult.FAIL
+    _raise_if_cancelled(cancel_event)
     if artwork is None:
         output_fn(
             "No Apple Music page or catalogue artwork was available; "
             "existing embedded artwork will be retained."
         )
 
+    _raise_if_cancelled(cancel_event)
     # Preserve existing M4A artist values before online enrichment can replace them.
     # MusicBrainz identities take precedence when available; on service failure,
     # existing values remain intact and incomplete featured credits block writes.
     try:
-        _preserve_existing_artist_metadata(songs, local_album.audio_files)
-        enrich_songs_with_musicbrainz(songs, local_album.audio_files)
-        _validate_artist_credits(songs)
+        _preserve_existing_artist_metadata(matched_songs, local_album.audio_files)
+        _run_cancellable(
+            lambda: enrich_songs_with_musicbrainz(
+                matched_songs, local_album.audio_files
+            ),
+            cancel_event,
+        )
+        _validate_artist_credits(matched_songs, local_album.audio_files)
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(
             f"Artist metadata safety check failed: {error}. No files were changed."
         )
         return None, CommandResult.FAIL
-    _apply_artist_tag_policy(songs, output_fn)
+    _raise_if_cancelled(cancel_event)
+    _apply_artist_tag_policy(matched_songs, output_fn, local_album.audio_files)
 
     # FFmpeg writes each FLAC beside its source with an M4A extension. Plan the
     # final paths now so filename collisions are found before conversion deletes
@@ -1298,6 +1506,7 @@ def review_album(
         )
         return selected, CommandResult.SUCCESS
 
+    _raise_if_cancelled(cancel_event)
     if state_store is not None:
         state_store.save_approval(
             local_album, selected.candidate.collection_id, country
@@ -1309,10 +1518,26 @@ def review_album(
     conversions: list[ConversionResult] = []
     if flac_files:
         output_fn(
-            f"Converting {len(flac_files)} FLAC track(s) to ALAC before metadata tagging."
+            f"Converting {len(flac_files)} FLAC track(s) to "
+            f"{'AAC M4A 400 kbps' if conversion_quality == 'aac_400' else 'ALAC M4A'} "
+            "before metadata tagging."
         )
         try:
-            conversions = converter(flac_files)
+            active_converter = converter or convert_flac_to_alac
+            if converter is None:
+                conversions = active_converter(
+                    flac_files,
+                    cancel_event=cancel_event,
+                    conversion_quality=conversion_quality,
+                )
+            else:
+                conversions = (
+                    active_converter(flac_files, cancel_event=cancel_event)
+                    if cancel_event is not None
+                    else active_converter(flac_files)
+                )
+        except InterruptedError:
+            raise
         except Exception as error:
             output_fn(f"Conversion failed: {error}")
             output_fn(
@@ -1347,8 +1572,11 @@ def review_album(
     )
     try:
         transaction_dir, backups, published, staged_actions = _stage_tag_and_publish(
-            actions, planned_renames, local_album.path, output_fn
+            actions, planned_renames, local_album.path, output_fn,
+            cancel_event=cancel_event,
         )
+    except InterruptedError:
+        raise
     except Exception as error:
         output_fn(f"Staged metadata processing failed: {error}")
         output_fn(
