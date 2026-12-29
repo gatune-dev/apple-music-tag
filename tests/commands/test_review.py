@@ -732,7 +732,7 @@ def test_artist_tag_policy_expands_single_lead_artist_from_structured_credits():
     assert songs[1].artist == "Example Artist"
 
 
-def test_artist_tag_policy_expands_complete_composite_display_to_individual_values():
+def test_artist_tag_policy_preserves_complete_composite_display_when_contributors_are_individual():
     songs = _sample_songs()
     songs[0].artist = "Artist A & Artist B"
     songs[0].artists = ["Artist A", "Artist B"]
@@ -1187,7 +1187,7 @@ def test_featured_track_with_structured_individual_artists_is_accepted():
     review._validate_artist_credits([song])
 
 
-def test_review_album_refuses_to_write_when_featured_artist_is_missing(
+def test_review_album_appends_title_derived_featured_artist_before_writing(
     monkeypatch, tmp_path
 ):
     album, ranked = _sample_result(tmp_path)
