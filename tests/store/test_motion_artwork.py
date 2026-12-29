@@ -300,7 +300,9 @@ def test_webp_conversion_balances_up_after_a_far_below_target_result(
         Path(command[-1]).write_bytes(b"x" * size)
 
     monkeypatch.setattr(motion_artwork, "_run_ffmpeg", fake_run)
-    monkeypatch.setattr(motion_artwork, "_validate_animation", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        motion_artwork, "_validate_animation", lambda *args, **kwargs: None
+    )
     motion_artwork._convert_to_webp("ffmpeg", "ffprobe", source, target)
 
     edges = [
@@ -384,8 +386,7 @@ def test_webp_conversion_never_uses_quality_below_75_or_short_edge_below_640(
 
     qualities = [int(c[c.index("-quality") + 1]) for c in commands]
     edges = [
-        int(c[c.index("-vf") + 1].split("scale=")[1].split(":")[0])
-        for c in commands
+        int(c[c.index("-vf") + 1].split("scale=")[1].split(":")[0]) for c in commands
     ]
     assert min(qualities) == 75
     assert max(qualities) == 80
@@ -564,7 +565,7 @@ def test_real_ffmpeg_encoder_can_reduce_to_24fps(tmp_path):
     )
 
     source = tmp_path / "source-30fps.mp4"
-    subprocess.run(
+    subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
         [
             ffmpeg,
             "-nostdin",
@@ -585,7 +586,7 @@ def test_real_ffmpeg_encoder_can_reduce_to_24fps(tmp_path):
         timeout=60,
     )
     target = tmp_path / "cover-animated-24fps.webp"
-    subprocess.run(
+    subprocess.run(  # noqa: S603 - FFmpeg is resolved from the system PATH.
         [
             ffmpeg,
             "-nostdin",

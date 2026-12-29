@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+from itertools import pairwise
 import logging
 import math
 import re
@@ -179,7 +180,7 @@ def _select_highest_quality_hls_variant(hls_url: str) -> str:
 
 
 def _run_ffmpeg(command: list[str]) -> None:
-    run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    run_hidden(
         command,
         check=True,
         capture_output=True,
@@ -200,11 +201,11 @@ _WEBP_QUALITY = 80
 _WEBP_MIN_QUALITY = 75
 _WEBP_COMPRESSION_EFFORT = 2
 _WEBP_SCALE_FLAGS = "bilinear"
-_WEBP_MAX_ATTEMPTS = 5
+_WEBP_MAX_ATTEMPTS = 6
 
 
 def _probe_video(ffprobe: str, path: Path) -> dict[str, Any]:
-    result = run_hidden(  # noqa: S603 - FFprobe is resolved from managed tools or PATH.
+    result = run_hidden(
         [
             ffprobe,
             "-v",
@@ -264,7 +265,7 @@ def _frame_timestamps(frames: list[Any]) -> list[float]:
 def _median_frame_rate(timestamps: list[float]) -> float | None:
     intervals = sorted(
         later - earlier
-        for earlier, later in zip(timestamps, timestamps[1:])
+        for earlier, later in pairwise(timestamps)
         if later > earlier
     )
     if not intervals:
@@ -635,10 +636,6 @@ def _convert_to_webp(
             ]
             try:
                 _run_ffmpeg(command)
-                if not candidate.is_file():
-                    raise RuntimeError(
-                        "The animated-cover encoder produced no output file."
-                    )
                 output_size = candidate.stat().st_size
                 # Validate animation integrity even for an oversized encode so
                 # size estimation is based only on a structurally valid result.
@@ -754,21 +751,28 @@ def _convert_to_webp(
                         previous_edge = current_edge
                     else:
                         previous_edge = maximum_edge
-                    reason = (
-                        f"first encode is over "
-                        f"{_WEBP_AGGRESSIVE_FALLBACK_BYTES / 1_000_000:.0f} MB; "
-                        f"jumping directly to a {current_edge}px long edge"
-                        + (
-                            f" and {_WEBP_FALLBACK_FPS} FPS"
-                            if current_fps is not None
-                            else (
-                                " and quality 75 because the source is already "
-                                "at the minimum short-edge resolution"
-                                if fallback_dimensions == (width, height)
+                    if fallback_dimensions == (width, height):
+                        reason = (
+                            f"first encode is over "
+                            f"{_WEBP_AGGRESSIVE_FALLBACK_BYTES / 1_000_000:.0f} MB; "
+                            "source is already at the 640 px short-edge floor"
+                            + (
+                                f"; reducing frame rate to {_WEBP_FALLBACK_FPS} FPS"
+                                if current_fps is not None
+                                else "; trying quality 75"
+                            )
+                        )
+                    else:
+                        reason = (
+                            f"first encode is over "
+                            f"{_WEBP_AGGRESSIVE_FALLBACK_BYTES / 1_000_000:.0f} MB; "
+                            f"jumping directly to a {current_edge}px long edge"
+                            + (
+                                f" and {_WEBP_FALLBACK_FPS} FPS"
+                                if current_fps is not None
                                 else ""
                             )
                         )
-                    )
                 elif at_min_resolution:
                     if quality > _WEBP_MIN_QUALITY:
                         previous_edge = current_edge
@@ -832,7 +836,7 @@ def _legacy_source_video_cache_path(album_id: int, storefront: str) -> Path:
 
 def _validate_source_video(ffprobe: str, ffmpeg: str, path: Path) -> None:
     """Probe and fully decode the retained MP4 before treating it as the original."""
-    result = run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    result = run_hidden(
         [
             ffprobe,
             "-v",
@@ -874,7 +878,7 @@ def _validate_source_video(ffprobe: str, ffmpeg: str, path: Path) -> None:
         raise RuntimeError(
             "The downloaded animated-cover master has invalid dimensions."
         )
-    run_hidden(  # noqa: S603 - executable is resolved from managed tools or PATH.
+    run_hidden(
         [
             ffmpeg,
             "-nostdin",
