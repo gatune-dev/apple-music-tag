@@ -241,3 +241,91 @@ def test_lidarr_event_uses_musicbrainz_gate_before_review(monkeypatch, tmp_path)
     assert calls[0] == ("check", [track], tmp_path)
     assert calls[1][0] == "review"
     assert calls[1][2]["interactive"] is False
+
+
+def test_album_musicbrainz_status_requires_a_tag_in_every_track(monkeypatch, tmp_path):
+    import sys
+
+    first, second = tmp_path / "01.flac", tmp_path / "02.flac"
+    first.touch()
+    second.touch()
+    audio = {
+        str(first): SimpleNamespace(tags={"TITLE": ["One"], "MUSICBRAINZ_TRACKID": ["id-1"]}),
+        str(second): SimpleNamespace(tags={"TITLE": ["Two"]}),
+    }
+    monkeypatch.setitem(
+        sys.modules, "mutagen",
+        SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
+    )
+    missing, unreadable = lidarr_integration._album_musicbrainz_tag_status([first, second])
+    assert missing == ("02.flac",)
+    assert unreadable == ()
+
+
+def test_album_musicbrainz_status_accepts_any_musicbrainz_field_per_track(
+    monkeypatch, tmp_path
+):
+    import sys
+
+    first, second = tmp_path / "01.flac", tmp_path / "02.flac"
+    first.touch()
+    second.touch()
+    audio = {
+        str(first): SimpleNamespace(tags={"MUSICBRAINZ_TRACKID": ["id-1"]}),
+        str(second): SimpleNamespace(tags={"MUSICBRAINZ_ALBUMID": ["id-2"]}),
+    }
+    monkeypatch.setitem(
+        sys.modules, "mutagen",
+        SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
+    )
+    missing, unreadable = lidarr_integration._album_musicbrainz_tag_status([first, second])
+    assert missing == ()
+    assert unreadable == ()
+
+
+def test_album_musicbrainz_status_reports_unreadable_tracks(monkeypatch, tmp_path):
+    import sys
+
+    readable, unreadable = tmp_path / "01.flac", tmp_path / "02.flac"
+    readable.touch()
+    unreadable.touch()
+    audio = {
+        str(readable): SimpleNamespace(tags={"MUSICBRAINZ_ARTISTID": ["id-1"]}),
+        str(unreadable): None,
+    }
+    monkeypatch.setitem(
+        sys.modules, "mutagen",
+        SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
+    )
+    missing, unreadable_names = lidarr_integration._album_musicbrainz_tag_status(
+        [readable, unreadable]
+    )
+    assert missing == ()
+    assert unreadable_names == ("02.flac",)
+
+
+def test_album_musicbrainz_status_reports_tracks_without_any_musicbrainz_field(
+    monkeypatch, tmp_path
+):
+    import sys
+
+    tracks = [tmp_path / "01.flac", tmp_path / "02.flac"]
+    audio = {
+        str(path): SimpleNamespace(tags={"TITLE": ["Track"], "ARTIST": ["Artist"]})
+        for path in tracks
+    }
+    monkeypatch.setitem(
+        sys.modules, "mutagen",
+        SimpleNamespace(File=lambda path, easy=False: audio[str(path)]),
+    )
+    missing, unreadable = lidarr_integration._album_musicbrainz_tag_status(tracks)
+    assert missing == ("01.flac", "02.flac")
+    assert unreadable == ()
+
+
+def test_runtime_access_creates_and_removes_write_probe(monkeypatch, tmp_path):
+    from apit.store import dependencies
+
+    monkeypatch.setattr(dependencies, "app_data_directory", lambda: tmp_path)
+    lidarr_integration._test_runtime_access()
+    assert list(tmp_path.iterdir()) == []
