@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-29  
 **Project state:** Core workflow implemented and validated; portable Windows packaging remains outstanding  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
-**Active development branch:** `feature/lidarr-integration`  
+**Active development branch:** `main`  
 **Latest validated code/test commit:** `9e1e56b` — Assert finalized filename in featured-artist review test  
 **Latest user-reported automated test run:** **455 passed, 0 failed** (Windows, Python 3.13; 4.29 seconds)  
 **Latest real-album acceptance:** **PASS** — JOYRYDE, *BRAVE*; Roger Montgomery added to both `ARTIST` and `ARTISTS` on tracks 7 and 15
