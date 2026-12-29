@@ -171,7 +171,7 @@ def test_way_oversized_first_encode_jumps_to_720_and_24fps(
     target = tmp_path / "cover-animated.webp"
     frames = [
         {"best_effort_timestamp_time": str(index / 30)}
-        for index in range(61)
+        for index in range(60)
     ]
     monkeypatch.setattr(
         motion_artwork,
@@ -250,8 +250,8 @@ def test_slightly_oversized_first_encode_does_not_reduce_fps(
     assert target.stat().st_size == 19_000_000
 
 
-def test_animation_validator_accepts_24fps_timing():
-    path = Path("unused-animation.webp")
+def test_animation_validator_accepts_24fps_timing(tmp_path):
+    path = tmp_path / "animation.webp"
     path.write_bytes(_valid_webp_loop_fixture(frame_durations=(42, 42, 42)))
     try:
         info = motion_artwork._validate_animation(
@@ -264,14 +264,14 @@ def test_animation_validator_accepts_24fps_timing():
         path.unlink(missing_ok=True)
 
 
-def test_animation_validator_rejects_wrong_reduced_fps_timing():
-    path = Path("unused-animation.webp")
+def test_animation_validator_rejects_wrong_reduced_fps_timing(tmp_path):
+    path = tmp_path / "animation.webp"
     path.write_bytes(_valid_webp_loop_fixture(frame_durations=(33, 33, 33)))
     try:
         with pytest.raises(RuntimeError, match="24 FPS"):
             motion_artwork._validate_animation(
                 path,
-                expected_duration=0.099,
+                expected_duration=0.125,
                 expected_fps=24,
             )
     finally:

@@ -547,6 +547,12 @@ def _convert_to_webp(
     source_frame_durations.append(source_duration - source_offsets[-1])
     source_fps = _median_frame_rate(source_timestamps)
     source_has_alpha = _has_alpha(source_probe.get("pix_fmt"))
+    logging.getLogger(__name__).info(
+        "Animated artwork source: %s frames, %.2f seconds, approximately %s FPS.",
+        source_frames,
+        source_duration,
+        f"{source_fps:.2f}" if source_fps is not None else "unknown",
+    )
 
     source_long_edge = max(source_width, source_height)
     maximum_edge = min(source_long_edge, _WEBP_INITIAL_MAX_EDGE)
@@ -577,6 +583,7 @@ def _convert_to_webp(
                 quality = _WEBP_MIN_QUALITY
 
             candidate = temp_root / f"candidate-{index}.webp"
+            attempt_started = time.perf_counter()
             attempt_message = (
                 f"Optimising animated cover (attempt {index}/{_WEBP_MAX_ATTEMPTS}; "
                 f"quality {quality}; effort {_WEBP_COMPRESSION_EFFORT}; "
@@ -600,14 +607,12 @@ def _convert_to_webp(
                 "-an",
                 "-vf",
                 ",".join(
-                    filter_parts := (
-                        ([f"fps={current_fps}"] if current_fps is not None else [])
-                        + [
-                            f"scale={width}:{height}:"
-                            f"force_original_aspect_ratio=decrease:"
-                            f"flags={_WEBP_SCALE_FLAGS}"
-                        ]
-                    )
+                    ([f"fps={current_fps}"] if current_fps is not None else [])
+                    + [
+                        f"scale={width}:{height}:"
+                        f"force_original_aspect_ratio=decrease:"
+                        f"flags={_WEBP_SCALE_FLAGS}"
+                    ]
                 ),
                 "-fps_mode",
                 "passthrough",
@@ -660,7 +665,8 @@ def _convert_to_webp(
                 result_message = (
                     f"Animated cover attempt {index} failed at {width}x{height} "
                     f"(quality {quality}; FPS {current_fps or 'source'}; "
-                    f"output {output_size / 1_000_000:.2f} MB): "
+                    f"output {output_size / 1_000_000:.2f} MB; "
+                    f"elapsed {time.perf_counter() - attempt_started:.1f}s): "
                     f"{error}"
                 )
                 logging.getLogger(__name__).warning(result_message)
@@ -683,7 +689,8 @@ def _convert_to_webp(
                 f"Animated cover attempt {index} produced "
                 f"{output_size / 1_000_000:.2f} MB at {width}x{height} "
                 f"(quality {quality}; FPS {current_fps or 'source'}; "
-                f"effort {_WEBP_COMPRESSION_EFFORT})."
+                f"effort {_WEBP_COMPRESSION_EFFORT}; "
+                f"elapsed {time.perf_counter() - attempt_started:.1f}s)."
             )
             logging.getLogger(__name__).info(result_message)
             if progress_fn is not None:
