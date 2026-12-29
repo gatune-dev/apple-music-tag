@@ -420,6 +420,12 @@ def _artists_from_track_title(title: str) -> list[str]:
         value,
         flags=re.IGNORECASE,
     )
+    if remix is None:
+        remix = re.search(
+            r"(?:^|[-–—]\\s*)(.+?)\\s+remix\\s*$",
+            value,
+            flags=re.IGNORECASE,
+        )
     if remix:
         name = remix.group(1).strip()
         if name:
