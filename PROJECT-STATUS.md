@@ -111,14 +111,16 @@ The presence of these scripts is not final portable acceptance. Clean-folder sta
 
 ## 5. Remaining work and milestone
 
-One targeted source-level hardening task remains before final packaging: preserve local ALBUM/ALBUMARTIST tag coverage and distinguish incomplete tags from legitimate compilation/no-album-artist cases. Do not change the intentional featured-suffix normalization merely because local and Apple title annotations differ. After the coverage fix, remaining work is:
+One targeted source-level hardening task remains before final packaging: preserve local ALBUM/ALBUMARTIST tag coverage and distinguish incomplete tags from legitimate compilation/no-album-artist cases. The intentional featured-suffix normalization is not a defect and should remain unchanged.
 
-1. Run the final portable Windows build from the intended `main` release commit.
-2. Test first launch in a new empty folder without relying on the development `.venv` or system Python.
-3. Test moving the portable folder and verify that application state and managed dependencies behave as documented.
-4. Validate manual album processing, conversion, static artwork and animated artwork in the portable build.
-5. Validate the packaged Lidarr hand-off, Task Scheduler wake-up, permissions and actual configured process identity.
-6. Fix only defects found by those acceptance tests; avoid unrelated features.
+After the coverage fix:
+
+1. Run the full regression suite and Prek.
+2. Run the final portable Windows build from the intended `main` release commit.
+3. Test first launch in a new empty folder without relying on the development `.venv` or system Python.
+4. Test moving the portable folder and verify that application state and managed dependencies behave as documented.
+5. Validate manual album processing, conversion, static artwork and animated artwork in the portable build.
+6. Validate the packaged Lidarr hand-off, Task Scheduler wake-up, permissions and actual configured process identity.
 7. Prepare final release notes and SHA-256 checksum, then publish the first release after acceptance.
 
 ## 6. Repository and development rules
