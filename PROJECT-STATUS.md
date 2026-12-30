@@ -1,19 +1,20 @@
 # Nova Tag — Project Status
 
 **Last updated:** 2026-12-30  
-**Project state:** Core source implementation complete; portable release acceptance remains  
+**Project state:** Core workflows implemented; album-matching hardening and portable release acceptance remain  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active branch:** `main`  
-**Current main commit:** [`b68cb332`](https://github.com/gatune-dev/apple-music-tag/commit/b68cb3327412742dead30e810d9350045d584eb9) — Apply Ruff formatting to animated artwork source  
-**Latest GitHub Actions validation:** Tests and Prek both passed on `b68cb332` (2026-12-29)
+**Current main commit:** [`2a126ed`](https://github.com/gatune-dev/apple-music-tag/commit/2a126edc80b04d8ca2095ec35bf939be2d41a11a) — documentation status clarification  
+**Latest code/test commit:** [`b68cb332`](https://github.com/gatune-dev/apple-music-tag/commit/b68cb3327412742dead30e810d9350045d584eb9)  
+**Latest GitHub Actions validation:** Tests and Prek both passed on `b68cb332` (2026-12-29); the later commits are documentation-only
 
-Nova Tag's core tagging, artwork, review and Lidarr source workflows are implemented. The remaining milestone is release preparation: build the final portable Windows executable, validate it outside the development environment, and complete the first release gate. No additional feature-development milestone is currently identified.
+Nova Tag's core tagging, artwork, review and Lidarr source workflows are implemented. The source audit identified one remaining correctness-hardening task in album edition matching before final packaging: compare explicit featured-artist credits separately from normalized core titles, and treat incomplete album identity tags as uncertain evidence. After that, the remaining milestone is portable Windows acceptance and the first release.
 
 ## 1. Current state
 
 | Area | State | Evidence / qualification |
 |---|---|---|
-| Apple Music catalogue search and edition selection | Implemented; automated and real-album use confirmed | Matching, scoring, track-position comparison and review/approval are in the source and tests. |
+| Apple Music catalogue search and edition selection | Implemented; targeted safety hardening remains | See the confirmed featured-credit and incomplete-tag-coverage gaps in section 3. |
 | Metadata tagging and readback | Implemented; real-album use confirmed | MP3/M4A adapters and verification paths are present. Latest Bicep album log verified required tags on all 10 tracks. |
 | Artist-credit policy | Implemented; regression and real-album acceptance | See [artist-credit policy](docs/ARTIST-CREDIT-POLICY.md) and acceptance below. |
 | Genre and release-date handling | Implemented; real-album use confirmed | Existing richer genres were preserved in the Bicep run; original release date/year handling is in the metadata model and conversion path. |
@@ -59,7 +60,7 @@ The runtime log confirms successful processing and verification reporting. It do
 
 ## 3. Implemented product behaviour
 
-### Tagging and artist credits
+### Known album-matching safety gap\n\nThe current `store/album_search.py` implementation removes featured-credit suffixes from both local and Apple track titles before scoring. As a result, two different explicit featured artists can still produce a confident core-title match; the regression test `test_score_ignores_different_explicit_featured_artist_annotations` currently codifies that permissive behaviour. The local album inspector also ignores missing ALBUM/ALBUMARTIST values when collecting non-empty values, and does not reconcile a mixture of ALBUMARTIST and track-ARTIST coverage.\n\nThis is not a hypothetical test-plan item: the current source and tests demonstrate it. Before treating edition matching as fully release-ready, add separate featured-credit evidence and explicit metadata-coverage checks, preserving the valid case where local filenames/titles omit a featured suffix that Apple supplies. A mismatched explicit credit or insufficient album identity coverage must not silently pass automatic selection. See [ALBUM-MATCHING-TEST-PLAN.md](docs/ALBUM-MATCHING-TEST-PLAN.md).\n\n### Tagging and artist credits
 
 1. Preserve an already-complete composite `ARTIST` display credit exactly, including spelling, punctuation and order.
 2. If `ARTIST` is lead-only while trusted structured credits establish multiple participants, write each participant as a separate `ARTIST` value in the same order as `ARTISTS`.

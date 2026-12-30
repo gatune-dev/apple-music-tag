@@ -45,7 +45,7 @@ At a high level, the manual and Lidarr paths converge on the shared album-review
 7. Reopen/read back metadata and report the processing outcome.
 8. Persist approval/completion information used to avoid unnecessary reprocessing.
 
-This is a functional overview, not a claim that the entire multi-file operation is a fully atomic journaled transaction. The more ambitious rollback/crash-recovery contract remains documented separately as a proposal in [PROCESSING-TRANSACTION-DESIGN.md](PROCESSING-TRANSACTION-DESIGN.md).
+Known matching limitation: the current candidate scorer strips featured-credit annotations before title comparison, so different explicit featured artists can currently be treated as the same core title. Local album inspection also ignores missing ALBUM/ALBUMARTIST values when deriving album identity. These are confirmed source-level gaps tracked in [ALBUM-MATCHING-TEST-PLAN.md](ALBUM-MATCHING-TEST-PLAN.md) and must be fixed before final release acceptance.\n\nThis is a functional overview, not a claim that the entire multi-file operation is a fully atomic journaled transaction. The more ambitious rollback/crash-recovery contract remains documented separately as a proposal in [PROCESSING-TRANSACTION-DESIGN.md](PROCESSING-TRANSACTION-DESIGN.md).
 
 ## 4. Metadata and artist credits
 

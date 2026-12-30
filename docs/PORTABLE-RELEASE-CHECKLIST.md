@@ -4,9 +4,9 @@
 **Current source:** `main` at `b68cb3327412742dead30e810d9350045d584eb9`  
 **Authority:** [PROJECT-STATUS.md](../PROJECT-STATUS.md)
 
-This checklist is the remaining release gate. Do not mark an item passed merely because a build script or workflow exists.
+This checklist covers the final source-hardening and portable release gates. Do not mark an item passed merely because a build script or workflow exists. The album-matching checks below are a source-level correctness prerequisite, not optional packaging polish.
 
-## 1. Build outputs and workflows
+## 1. Pre-packaging source correctness\n\n- [ ] Compare explicit featured-artist credits separately from normalized track-title cores.\n- [ ] Preserve the valid case where the local title omits a featured suffix that Apple supplies.\n- [ ] Reject automatic selection when both local and Apple titles contain different explicit featured credits.\n- [ ] Treat missing/mixed ALBUM and ALBUMARTIST coverage as uncertain evidence; preserve the legitimate compilation/no-album-artist case.\n- [ ] Add regression coverage for incomplete metadata, mixed album-artist/track-artist coverage, mismatched featured credits and the review/no-write outcome.\n- [ ] Run the full unit/integration suite and Prek after the fix.\n\nSee [ALBUM-MATCHING-TEST-PLAN.md](ALBUM-MATCHING-TEST-PLAN.md).\n\n## 2. Build outputs and workflows
 
 - [x] PyInstaller one-folder definition exists in `NovaTag.spec`.
 - [x] Windows build script exists in `tools/build_windows_portable.py`.
@@ -17,7 +17,7 @@ This checklist is the remaining release gate. Do not mark an item passed merely 
 - [ ] Run the final packaging workflow from the intended release commit and retain its artifact.
 - [ ] Inspect final package contents and record the executable SHA-256.
 
-## 2. Clean-folder and relocation acceptance
+## 3. Clean-folder and relocation acceptance
 
 Use a disposable Windows test location. Do not test by overwriting an existing application or user-data folder.
 
@@ -33,7 +33,7 @@ Use a disposable Windows test location. Do not test by overwriting an existing a
 - [ ] Verify no runtime dependency on the development checkout, developer home directory, system Python or unrelated FFmpeg installation.
 - [ ] Verify a second launch is handled safely by the single-instance behaviour.
 
-## 3. Lidarr packaged hand-off
+## 4. Lidarr packaged hand-off
 
 The source/development workflow has been reported operational, but the packaged hand-off still needs a final Windows acceptance pass.
 
@@ -51,7 +51,7 @@ The source/development workflow has been reported operational, but the packaged 
 
 If packaged service-identity or scheduled-task behaviour differs from the source/development environment, resolve it before claiming portable Lidarr support.
 
-## 4. Release preparation
+## 5. Release preparation
 
 - [ ] Run the complete test workflow on the final release commit.
 - [ ] Run Prek checks; note that the current CI configuration skips `ty`.
@@ -60,7 +60,7 @@ If packaged service-identity or scheduled-task behaviour differs from the source
 - [ ] Publish the executable and SHA-256 checksum.
 - [ ] Mark the first release stable only after the clean-folder, relocation and packaged Lidarr acceptance items above pass.
 
-## 5. Known release qualifications
+## 6. Known release qualifications
 
 - Animated Apple Music artwork relies on an undocumented/experimental endpoint. It is optional and must not block otherwise successful audio tagging.
 - The Python package/import namespace remains `apit` for compatibility even though the desktop application is Nova Tag.
