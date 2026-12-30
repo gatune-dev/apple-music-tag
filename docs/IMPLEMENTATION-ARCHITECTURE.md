@@ -10,7 +10,7 @@ This document describes the current repository structure. It is not a guarantee 
 
 Nova Tag is a Windows-first desktop application with a manual album-review workflow and an optional Lidarr post-import integration. The desktop GUI is implemented with Tkinter. The product-facing executable is `NovaTag.exe`; the Python source and import namespace remain `apit` for compatibility with the inherited project structure.
 
-The application handles MP3 and M4A metadata. FLAC inputs can be converted to M4A before tagging, with AAC 400 kbps or ALAC available in the GUI. Apple Music supplies album/track catalogue metadata and artwork; MusicBrainz provides structured artist-credit enrichment and Lidarr readiness evidence.
+The application handles MP3 and M4A metadata. FLAC inputs can be converted to M4A before tagging, with AAC 400 kbps or ALAC available in the GUI. Apple's legacy iTunes Search/Lookup API supplies collection-level album name/artist/count/date and track-level title/artist/collection/position/duration fields; the newer Apple Music API exposes album attributes and a tracks relationship. Nova Tag's current matcher uses the collection-level identity and track title/position/duration fields; it does not currently use every available per-track collection field as a cross-check. Apple Music supplies artwork; MusicBrainz provides structured artist-credit enrichment and Lidarr readiness evidence.
 
 The app does not automatically move accepted albums into the main Navidrome library and does not change Lidarr monitoring state.
 
@@ -38,14 +38,14 @@ At a high level, the manual and Lidarr paths converge on the shared album-review
 
 1. Discover the album folder and supported audio files.
 2. Read local metadata and search Apple Music for candidate editions.
-3. Score candidates using album identity and track-level evidence; ask the user to select an edition when automatic selection is not decisive.
+3. Score candidates using collection-level album identity and track-level core-title, position and duration evidence; optional title annotations (including featured suffixes) are deliberately ignored for core-title matching. Ask the user to select an edition when automatic selection is not decisive.
 4. Enrich track artist identities from structured sources where available and apply the conditional artist-credit policy.
 5. Prepare metadata and artwork; convert FLAC inputs to M4A when selected/required.
 6. Apply tags and supported artwork to the target audio files.
 7. Reopen/read back metadata and report the processing outcome.
 8. Persist approval/completion information used to avoid unnecessary reprocessing.
 
-Known matching limitation: the current candidate scorer strips featured-credit annotations before title comparison, so different explicit featured artists can currently be treated as the same core title. Local album inspection also ignores missing ALBUM/ALBUMARTIST values when deriving album identity. These are confirmed source-level gaps tracked in [ALBUM-MATCHING-TEST-PLAN.md](ALBUM-MATCHING-TEST-PLAN.md) and must be fixed before final release acceptance.\n\nThis is a functional overview, not a claim that the entire multi-file operation is a fully atomic journaled transaction. The more ambitious rollback/crash-recovery contract remains documented separately as a proposal in [PROCESSING-TRANSACTION-DESIGN.md](PROCESSING-TRANSACTION-DESIGN.md).
+Local metadata coverage note: `inspect_local_album()` reads the ALBUM and ALBUMARTIST tags (and track ARTIST as a fallback), but currently aggregates only non-empty values. Missing values are therefore not retained as explicit incomplete-coverage evidence. If some files have ALBUMARTIST and others fall back to ARTIST, the latter values are not reconciled once any album-artist values exist. This is the remaining matching hardening item.\n\nFeatured-suffix normalization is intentional: `_normalize_track_title()` compares core titles so that optional annotations such as `(feat. Artist)` can differ between local tags and Apple's catalogue without lowering an otherwise valid match. Do not interpret that design choice alone as a defect.\n\nThis is a functional overview, not a claim that the entire multi-file operation is a fully atomic journaled transaction. The more ambitious rollback/crash-recovery contract remains documented separately as a proposal in [PROCESSING-TRANSACTION-DESIGN.md](PROCESSING-TRANSACTION-DESIGN.md).
 
 ## 4. Metadata and artist credits
 
