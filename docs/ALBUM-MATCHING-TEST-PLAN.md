@@ -12,13 +12,13 @@ An edition may be selected automatically only when the evidence is decisive:
 - No duplicate local or remote positions.
 - All local tracks are accounted for.
 - Candidate score meets the configured threshold and has the required margin over the next candidate.
-- No unresolved conflict in featured-artist credits or other material version details.
+- No unresolved conflict in mandatory album identity or track-position evidence.
 
 Release year and durations are corroborating evidence; they must not override a title/artist/track mismatch. Ambiguous results require manual review and must not modify files.
 
 ## 2. Local metadata coverage
 
-Current local inspection rejects conflicting non-empty album/album-artist values, but ignores missing values when building a consistent value. This can let one populated track provide album identity for an otherwise incomplete album.
+Current local inspection reads ALBUM and ALBUMARTIST tags, but ignores missing values when building a consistent non-empty value. This can let one populated track provide album identity for an otherwise incompletely tagged album. Mixed ALBUMARTIST and fallback ARTIST coverage is also not fully reconciled.
 
 Add synthetic fixtures where:
 - Every track has the same album title and album artist.
@@ -57,7 +57,7 @@ Test:
 - Bonus tracks, hidden tracks, deluxe editions, EP/album variants and regional editions with different track counts.
 - Matching titles at the wrong positions.
 - Missing durations, zero durations, and duration differences around the configured tolerance.
-- Two candidates with identical core track titles but different explicit featured credits.
+- Two candidates with identical core track titles but different optional title annotations.
 - Two candidates that tie or fall within the minimum score margin.
 
 Any duplicate or incomplete position map must block automatic selection. Exact title/artist/track evidence outranks year/duration similarity.
@@ -77,15 +77,15 @@ Every network response must be bounded and validated before JSON parsing. Fixed 
 
 ## 6. End-to-end acceptance
 
-For a synthetic album, record the candidate list, per-track comparison, album metadata coverage, feature-credit comparison, score reasons and selected/cancelled/review-needed result. Assert that:
+For a synthetic album, record the candidate list, per-track comparison, album metadata coverage, core-title comparison, local tag coverage, score reasons and selected/cancelled/review-needed result. Assert that:
 - Automatic selection occurs only when all mandatory gates pass.
-- A feature-credit conflict or incomplete album identity produces manual review.
+- Incomplete local album identity coverage produces manual review; optional featured-suffix differences alone do not.
 - Manual cancellation changes no files.
 - Non-interactive Lidarr mode returns NEEDS_REVIEW and changes no files when a decision is required.
 - The selected Apple title, structured artist identities and release metadata remain consistent through the later tagging/verification pipeline.
 
 
-## 7. Confirmed current implementation gaps
+## 7. Confirmed current implementation gap
 
 The source review confirms these are active implementation behaviours, not hypothetical cases:
 
@@ -95,4 +95,4 @@ The source review confirms these are active implementation behaviours, not hypot
 - Duplicate local/Apple disc-track positions are already represented as an ambiguity flag and block confident selection. Keep that protection while adding the missing metadata-coverage and featured-credit gates.
 - Existing local tests cover ordinary complete tags, conflicting album-artist values and compilation-style missing album artist. They do not yet exercise partially populated album identity, mixed ALBUMARTIST/ARTIST coverage, featured-credit mismatch or the complete end-to-end manual-review/no-write result for those cases.
 
-The repair must add explicit coverage metrics and featured-credit comparison before the confident-candidate selector can return an automatic choice. A candidate must not pass merely because the non-empty subset happens to agree.
+The remaining repair is to add explicit local metadata-coverage state before the confident-candidate selector can return an automatic choice. A candidate must not pass merely because the non-empty subset happens to agree. No featured-credit comparison change is required for the intended core-title matching policy.
