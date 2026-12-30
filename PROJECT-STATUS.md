@@ -59,7 +59,17 @@ The runtime log confirms successful processing and verification reporting. It do
 
 ## 3. Implemented product behaviour
 
-### Local metadata-coverage issue\n\n`inspect_local_album()` reads `album`, `albumartist` and `artist` from every supported audio file. It currently collects only non-empty values before checking consistency. Consequently, missing ALBUM values are ignored, and if at least one track has ALBUMARTIST, track-level ARTIST values from files lacking ALBUMARTIST are not reconciled with that subset. The resulting `LocalAlbum` retains one aggregate album/artist value but not the number of files that supplied it. This can make partial coverage look complete.\n\nThe next hardening task is to preserve per-file coverage (or equivalent counts/missing-value state), distinguish a genuinely absent album artist such as a compilation from incomplete tagging, and ensure the automatic-selection gate uses only sufficient evidence.\n\n### Intentional track-title normalization\n\n`_normalize_track_title()` deliberately removes parenthetical/bracketed annotations and featured suffixes before core-title comparison. This is intended to tolerate differences between local title formatting and Apple's catalogue title, not to assert that featured-artist strings are identical. The existing test where Apple supplies a featured suffix absent locally is a valid behaviour and should remain. Album/artist identity, exact disc/track position, track count and available duration evidence provide the surrounding edition checks. Do not treat suffix asymmetry alone as a mismatch or release blocker.\n\n### Tagging and artist credits
+### Local metadata-coverage issue
+
+`inspect_local_album()` reads `album`, `albumartist` and `artist` from every supported audio file. It currently collects only non-empty values before checking consistency. Missing ALBUM values are ignored, and if at least one track has ALBUMARTIST, track-level ARTIST values from files lacking ALBUMARTIST are not reconciled with that subset. The resulting `LocalAlbum` retains one aggregate album/artist value but not the number of files that supplied it. Partial coverage can therefore look complete.
+
+The next hardening task is to preserve per-file coverage (or equivalent counts/missing-value state), distinguish a genuinely absent album artist such as a compilation from incomplete tagging, and ensure the automatic-selection gate uses sufficient evidence.
+
+### Intentional track-title normalization
+
+`_normalize_track_title()` deliberately removes parenthetical/bracketed annotations and featured suffixes before core-title comparison. This tolerates differences between local title formatting and Apple's catalogue title; it does not assert that featured-artist strings are identical. The existing test where Apple supplies a featured suffix absent locally is valid and should remain. Album/artist identity, exact disc/track position, track count and available duration evidence provide the surrounding edition checks. Do not treat suffix asymmetry alone as a mismatch or release blocker.
+
+### Tagging and artist credits
 
 1. Preserve an already-complete composite `ARTIST` display credit exactly, including spelling, punctuation and order.
 2. If `ARTIST` is lead-only while trusted structured credits establish multiple participants, write each participant as a separate `ARTIST` value in the same order as `ARTISTS`.
@@ -101,7 +111,7 @@ The presence of these scripts is not final portable acceptance. Clean-folder sta
 
 ## 5. Remaining work and milestone
 
-There is no currently identified missing core feature milestone. Remaining work is:
+One targeted source-level hardening task remains before final packaging: preserve local ALBUM/ALBUMARTIST tag coverage and distinguish incomplete tags from legitimate compilation/no-album-artist cases. Do not change the intentional featured-suffix normalization merely because local and Apple title annotations differ. After the coverage fix, remaining work is:
 
 1. Run the final portable Windows build from the intended `main` release commit.
 2. Test first launch in a new empty folder without relying on the development `.venv` or system Python.
