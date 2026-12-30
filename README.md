@@ -1,24 +1,29 @@
 # Nova Tag
 
-Nova Tag is a Windows desktop application for reviewing and preparing music albums using Apple Music catalogue metadata.
+Nova Tag is a Windows desktop application for reviewing and preparing music albums with Apple Music catalogue metadata. It supports a manual desktop workflow and an optional Lidarr post-import integration.
 
 ## Current capabilities
 
-- Apple Music catalogue matching and metadata tagging.
-- Artist-credit normalization, explicit-content metadata and metadata verification.
-- Static artwork embedding and animated WebP artwork conversion.
-- Manual album review and processing logs.
-- Lidarr integration for imported-album processing, including queueing, recovery and MusicBrainz-tag readiness checks.
+- Apple Music album/edition search, track matching and metadata review.
+- MP3 and M4A tagging, including artist-credit policy, genres, release dates and explicit-content metadata.
+- FLAC conversion to M4A (AAC 400 kbps or ALAC) before final tagging.
+- Static cover-art embedding and optional Apple Music animated artwork retrieval/conversion to WebP.
+- MusicBrainz enrichment, persistent edition approvals and completed-album state.
+- Lidarr import monitoring, event handling, deferred FIFO queueing, user-controlled resumption and diagnostic logging.
+- Windows dependency management and portable packaging/build tooling.
 
-The core workflow is implemented and has passed the current automated regression suite and real-album acceptance. **Portable Windows packaging and clean/relocated-folder acceptance remain outstanding.** Nova Tag is therefore not yet declared a stable release.
+The source implementation and automated regression suite are in place. The latest GitHub Actions run on `main` passed unit and integration test tasks on Python 3.12, 3.13, 3.14 and 3.15; the corresponding Prek run also passed. Real-album processing has been confirmed separately.
+
+**Release status:** Nova Tag is not yet a stable release. The remaining project gate is final portable Windows build acceptance, including clean-folder/relocated-folder operation and validation of the packaged Lidarr hand-off.
 
 ## Documentation
 
-- [Current project status](PROJECT-STATUS.md) — authoritative implementation state, validation evidence, current goals and known barriers.
-- [Documentation index](docs/README.md) — documentation rules and archive layout.
-- [Historical records](docs/history/) — dated records of completed milestones and superseded project states.
+- [Current project status](PROJECT-STATUS.md) — authoritative implementation state, evidence, remaining work and project rules.
+- [Documentation index](docs/README.md) — current reference documents and historical/specification guidance.
+- [Portable release checklist](docs/PORTABLE-RELEASE-CHECKLIST.md) — remaining packaging and acceptance gate.
+- [Historical records](docs/history/) — dated records of superseded project states and completed milestones.
 
-The root status file is the only source of truth for what is current. Historical documents are retained for context and must not be used as current instructions or status.
+The root status file is the only source of truth for current project state. Test plans and design documents describe requirements or test matrices; they are not proof that every listed case has passed.
 
 ## Licence
 

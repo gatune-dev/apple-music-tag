@@ -1,111 +1,95 @@
-# Nova Tag | Enhanced Apple Music Tagging — Implementation architecture blueprint
+# Nova Tag — Implementation architecture
 
-**Status:** Architecture proposal for the public project. It guides recovery and stabilization of the reviewed implementation in the public workspace.
+**Document type:** As-built source map  
+**Source revision reviewed:** `b68cb3327412742dead30e810d9350045d584eb9`  
+**Current project status:** [PROJECT-STATUS.md](../PROJECT-STATUS.md)
 
-## 1. Product boundaries
+This document describes the current repository structure. It is not a guarantee that every aspiration in the older transaction/design proposals has been implemented. For the remaining release gates, see [PORTABLE-RELEASE-CHECKLIST.md](PORTABLE-RELEASE-CHECKLIST.md).
 
-Nova Tag is a Windows-first desktop application for preparing and finalizing album folders before the user moves accepted albums into the main Navidrome library. A GUI and Lidarr custom-script adapter share one application engine and state store.
+## 1. Product shape
 
-Deployment assumptions:
-- One Windows PC, one current user.
-- Lidarr is installed on that same PC and normally triggers Nova Tag after import.
-- A lightweight OS-level per-album lock protects accidental overlapping GUI/Lidarr/timer/manual invocations.
-- FFmpeg/FFprobe are Nova Tag-managed and installed on demand with user consent. Lidarr itself does not need FFmpeg.
-- The app does not automatically move processed albums into the main Navidrome library.
-- No automatic permanent backup library; use transaction-scoped rollback material only.
+Nova Tag is a Windows-first desktop application with a manual album-review workflow and an optional Lidarr post-import integration. The desktop GUI is implemented with Tkinter. The product-facing executable is `NovaTag.exe`; the Python source and import namespace remain `apit` for compatibility with the inherited project structure.
 
-## 2. Layered architecture
+The application handles MP3 and M4A metadata. FLAC inputs can be converted to M4A before tagging, with AAC 400 kbps or ALAC available in the GUI. Apple Music supplies album/track catalogue metadata and artwork; MusicBrainz provides structured artist-credit enrichment and Lidarr readiness evidence.
 
-### Domain layer — no filesystem, UI or network dependencies
-- `Album`, `Track`, `ArtistIdentity`, `ArtistCredit`, `ReleaseCandidate`, `Genre`, `ArtworkAsset`.
-- Artist identity and display credit are separate typed concepts. An artist identity has a stable MusicBrainz ID when available; display names and join phrases are preserved as supplied.
-- A track's standard ARTIST output is derived by the conditional policy in [ARTIST-CREDIT-POLICY.md](ARTIST-CREDIT-POLICY.md), never by punctuation splitting.
-- Metadata values carry provenance (existing file, Apple catalogue, MusicBrainz, user correction) and confidence/validation state where needed.
-- Domain validation rejects ambiguous artist identity sets, duplicate track positions and conflicting required values before any file is modified.
+The app does not automatically move accepted albums into the main Navidrome library and does not change Lidarr monitoring state.
 
-### Application layer — orchestration/use cases
-- `DiscoverAlbum`: inspect local files and construct a complete album inventory.
-- `FindReleaseCandidates`: search Apple catalogue using multiple query strategies.
-- `ScoreReleaseCandidates`: compare album identity, track positions, title cores, featured-credit evidence, durations and year.
-- `ResolveArtistCredits`: reconcile Apple display text, existing ARTISTS and structured MusicBrainz credits using the conditional policy.
-- `PrepareAlbumTransaction`: create a same-volume staging plan and journal.
-- `ConvertAudio`: convert FLAC to ALAC in staging only.
-- `WriteMetadata`: write all metadata to staged copies.
-- `VerifyStagedAlbum`: reopen every staged file and compare required semantics through independent readers.
-- `CommitAlbumTransaction`: publish all outputs through journaled filesystem operations.
-- `RecoverAlbumTransaction`: inspect journal/fingerprints and deterministically resume or roll back.
-- `RecordCompletion`: persist a versioned verification record with SHA-256 hashes only after committed files are reverified.
+## 2. Source map
 
-### Port/adapters layer
-- Apple catalogue search/lookup adapter with strict URL, host, redirect, timeout and response-size policy.
-- MusicBrainz release-credit adapter with request pacing, bounded responses, validated release IDs and verified local cache.
-- MP3 adapter for ID3 read/write and post-save inspection.
-- M4A adapter for MP4 read/write, complete atom inventory and duplicate-container detection.
-- FFmpeg/FFprobe adapter with version/feature checks, bounded execution, cancellation and diagnostics.
-- Image adapter for signature validation, safe decoding and dimension/pixel limits.
-- SQLite state adapter for approvals, transaction journal and completion manifest.
-- Windows file-lock adapter keyed by canonical album path.
-- Tkinter desktop adapter and Lidarr custom-script adapter; neither contains tagging or transaction logic.
+| Area | Main source files | Responsibility |
+|---|---|---|
+| Desktop UI and runtime | `gui.py`, `gui_runtime.py`, `gui_logging.py` | Tkinter workflow, background processing, user feedback and logs. |
+| Album review/orchestration | `commands/review.py`, `commands/review_command.py`, `action.py`, `process.py` | Album inspection, catalogue matching, review/approval and processing path. |
+| Catalogue and enrichment | `store/album_search.py`, `store/apple_music_cache.py`, `store/musicbrainz.py`, `store/data_parser.py` | Apple Music search/cache, structured MusicBrainz data and catalogue parsing. |
+| Metadata model | `metadata/album.py`, `metadata/song.py`, `metadata/genre.py`, `metadata/artwork.py`, `tagged_value.py` | Album/track values, identity lists, genres, artwork and tagged-value handling. |
+| Audio tag adapters | `file_types/mp3/*`, `file_types/mp4/*`, `file_tags.py` | MP3/ID3 and MP4 atom read/write paths, including metadata inspection. |
+| Audio conversion and dependencies | `store/audio_conversion.py`, `store/dependencies.py`, `process.py` | FLAC-to-M4A conversion, dependency discovery/installation and subprocess execution. |
+| Static and motion artwork | `store/download.py`, `store/motion_artwork.py` | Artwork retrieval, caching, validation and animated WebP sidecar generation. |
+| Persistent state | `store/processing_state.py`, `lidarr_monitor.py` | SQLite edition approval/completion state plus JSON monitor and pending-queue state. |
+| Lidarr connection and hand-off | `lidarr_connection.py`, `lidarr_integration.py`, `lidarr_monitor.py`, `lidarr_scheduler.py`, `Lidarr Custom Script.bat` | Local discovery/API diagnostics, post-import processing, history polling, deduplication, queueing and Windows scheduled wake-up. |
+| Single-instance and reporting | `single_instance.py`, `report.py`, `reporting/*`, `logger.py` | Process coordination, summaries and diagnostics. |
+| Packaging | `NovaTag.spec`, `tools/build_windows_portable.py`, `tools/portable_bootstrap.py` | PyInstaller one-folder build, bundled FFmpeg/FFprobe and self-extracting launcher. |
 
-Adapters must be replaceable in tests. Network and process boundaries use explicit interfaces so failures can be injected deterministically.
+Tests mirror these areas under `tests/`, including command, tagging, store, GUI, Lidarr and portable-bootstrap tests. Integration tests are marked separately and run by the CI workflow.
 
-## 3. Album transaction lifecycle
+## 3. Main processing path
 
-The implementation follows [PROCESSING-TRANSACTION-DESIGN.md](PROCESSING-TRANSACTION-DESIGN.md):
-1. Discover and validate all local inputs.
-2. Acquire the album lock.
-3. Resolve and persist an approved edition if needed.
-4. Build the complete output and filename plan; reject all collisions before staging.
-5. Copy M4A/MP3 inputs and convert FLAC inputs into a transaction-owned same-volume staging directory.
-6. Apply metadata and artwork to staged copies only.
-7. Reopen and verify every staged file, including artist policy, lyrics, artwork decode and independent-reader output.
-8. Persist PREPARED and a commit plan.
-9. Commit with a durable journal, retaining originals in transaction rollback storage.
-10. Reopen and verify every final path.
-11. Persist COMMITTED/completion hashes and only then clean transaction rollback material.
-12. On failure, roll back or enter RECOVERY_REQUIRED; never mark completion.
+At a high level, the manual and Lidarr paths converge on the shared album-review/finalization code:
 
-## 4. Artist-credit decision is a domain service
+1. Discover the album folder and supported audio files.
+2. Read local metadata and search Apple Music for candidate editions.
+3. Score candidates using album identity and track-level evidence; ask the user to select an edition when automatic selection is not decisive.
+4. Enrich track artist identities from structured sources where available and apply the conditional artist-credit policy.
+5. Prepare metadata and artwork; convert FLAC inputs to M4A when selected/required.
+6. Apply tags and supported artwork to the target audio files.
+7. Reopen/read back metadata and report the processing outcome.
+8. Persist approval/completion information used to avoid unnecessary reprocessing.
 
-Implement the exact three-way decision from [ARTIST-CREDIT-POLICY.md](ARTIST-CREDIT-POLICY.md):
-- Complete composite ARTIST: preserve exactly.
-- Lead-only ARTIST plus multiple structured identities: emit separate ARTIST values in ARTISTS order.
-- Ambiguous/incomplete relationship: require manual correction before any conversion or write.
+This is a functional overview, not a claim that the entire multi-file operation is a fully atomic journaled transaction. The more ambitious rollback/crash-recovery contract remains documented separately as a proposal in [PROCESSING-TRANSACTION-DESIGN.md](PROCESSING-TRANSACTION-DESIGN.md).
 
-The classifier must not split punctuation. It should use structured identity names and conservative ordered whole-name coverage; ambiguity fails closed. Preserve IDs and distinguish same-named identities with different IDs. If duplicate same-name credits lack IDs and cannot be distinguished, require review.
+## 4. Metadata and artist credits
 
-## 5. Packaging and state compatibility
+Artist display strings and individual artist identities are separate concepts. The implementation must not infer identities by splitting punctuation.
 
-- Product-facing identity is Nova Tag.
-- If a rights-cleared source transfer is used, retain the legacy import namespace and existing state-path behaviour during initial stabilization unless a tested migration is separately approved.
-- Preserve the existing `apit` import namespace and `APIT_DATA_DIR` state resolution during initial stabilization. Revisit any package/command rename only after the application is stable, with explicit compatibility and state-migration tests.
-- Never delete or reset existing approvals, completion records, MusicBrainz cache or managed FFmpeg files as a side effect of a package rename.
-- State migration must copy, reopen and validate SQLite contents and required files before changing the active path. Keep the old data intact until the new app proves the migrated state works.
-- Bundle Python, application modules, dependencies and Tcl/Tk. FFmpeg/FFprobe remain managed optional dependencies installed when the user requests a feature that needs them.
-- Preferred Windows packaging route to validate: PyInstaller `--onedir` for a self-contained application directory (including Tcl/Tk), wrapped in an Inno Setup per-user installer targeting `%LOCALAPPDATA%\Programs\NovaTag`. This avoids requiring system Python, Administrator rights or a developer-managed virtual environment on the user's PC. Keep the FFmpeg/FFprobe managed dependency separate from the application install and do not modify system PATH.
-- The installed Lidarr adapter should invoke the packaged Nova Tag entry point rather than `.venv` or a system Python interpreter. Verify the actual Lidarr service identity can access that per-user installation before claiming integration support.
-- Configure the installer for lowest privileges/per-user installation. Application upgrades must preserve user data and managed dependencies. Uninstall must remove application binaries and shortcuts but leave approvals, completion records, caches, configuration and managed FFmpeg intact unless the user separately requests data removal with explicit confirmation.
+- Preserve a complete composite `ARTIST` display credit as supplied.
+- When the display credit is lead-only but trusted structured credits establish multiple contributors, write individual standard artist values in `ARTISTS` order.
+- Preserve featured/cameo contributors and MusicBrainz identity mapping where reliable.
+- Keep album-artist identities separate from track-level artist identities.
+- Preserve multiple genre values rather than flattening richer genre data into one lossy string.
 
-## 6. Implementation order and gates
+The full product contract and edge cases are in [ARTIST-CREDIT-POLICY.md](ARTIST-CREDIT-POLICY.md).
 
-1. **Rights/privacy gate:** establish whether source transfer is permitted; finish privacy review. Otherwise proceed from this independent architecture and public specifications.
-2. **Domain contracts:** implement artist identity/display models, artist classifier, metadata precedence and album matching as pure functions with exhaustive tests.
-3. **File interoperability:** create synthetic valid MP3/M4A fixtures; implement writers/readers and independent-reader tests before integrating the review workflow.
-4. **Transaction engine:** implement journal, staging, rollback, recovery and same-volume Windows tests before any destructive finalizer path.
-5. **Catalogue and enrichment:** implement bounded Apple/MusicBrainz adapters, candidate confidence, featured-credit mismatch detection and manual approval persistence.
-6. **Conversion and artwork:** integrate managed FFmpeg, ALAC validation, static artwork and optional animated WebP with independent decoding.
-7. **UI/integration:** connect GUI and Lidarr adapters to the same application use cases; verify the actual Windows launch identity and per-user access.
-8. **Packaging/release:** bundle Python/Tcl-Tk/dependencies, test clean installation/upgrade/uninstall, then perform controlled Navidrome validation.
+## 5. Lidarr workflow
 
-Do not reverse this order by shipping the GUI or installer around an unverified in-place writer.
+The Lidarr integration is split into distinct responsibilities:
 
-## 7. Quality gates
+- `lidarr_connection.py` discovers local Lidarr configuration and tests API connectivity without displaying the API key.
+- `lidarr_integration.py` handles custom-script environment input and checks MusicBrainz-tag readiness. If all supported tracks have readable MusicBrainz fields, it proceeds immediately; otherwise it applies one six-second fallback delay and then proceeds.
+- `lidarr_monitor.py` polls import history, identifies completed album imports, deduplicates events, orders imports FIFO and manages deferred/pending queue state.
+- `lidarr_scheduler.py` prepares the managed batch launcher and Windows Task Scheduler wake-up bridge.
+- `Lidarr Custom Script.bat` requests the scheduled wake-up; it does not itself tag files or perform album discovery.
 
-- Every requirement has a unit or integration test.
-- Every saved metadata field is reopened and checked from disk.
-- Every required field is checked by at least one independent reader beyond Nova Tag's own parser.
-- No ambiguous artist credit or edition match is silently accepted.
-- No failed stage can modify originals or mark the album complete.
-- Every commit/recovery boundary has failure injection.
-- Logs are privacy-safe and useful enough to diagnose failures without exposing local paths, private metadata or secrets.
-- Windows release claims require tests on the actual supported Windows filesystem and configured Lidarr launch context. Verify the service identity that runs the custom script; the intended deployment is the same current user, not a separate multi-user/service-account architecture. If Lidarr still runs under a restricted built-in service identity rather than the interactive user, resolve that execution-context mismatch before claiming integration support.
+Previously deferred work must remain idle until the user explicitly resumes it. Fresh imports can be handled in the intended Lidarr-triggered launch context. The integration does not move accepted albums into the main music library or change Lidarr monitoring status.
+
+Source/development workflow use has been reported operational. Final acceptance of the packaged executable, Task Scheduler context and configured Lidarr process identity remains a release gate.
+
+## 6. Animated artwork
+
+The motion-artwork path uses an undocumented/experimental Apple Music resource and is deliberately optional. It retrieves/caches the source video, retains the original MP4, and generates a separate animated WebP sidecar. The converter uses adaptive encoding attempts to meet the strict 20,000,000-byte ceiling while respecting the minimum output dimension and frame-rate constraints. The latest real-album result is recorded in the root status document.
+
+An animated-artwork retrieval or conversion failure must be reported as an optional-artwork failure rather than represented as successful audio metadata work.
+
+## 7. State and compatibility
+
+- Edition approval and completion snapshots are stored in SQLite by `ProcessingStateStore`.
+- Lidarr monitor cursor and deferred queue data are persisted separately as JSON state.
+- The GUI conversion-quality preference is persisted separately.
+- The existing `apit` import namespace, CLI entry point and package metadata are intentionally retained. Renaming them would be a separate compatibility and state-migration project, not a prerequisite for the Nova Tag portable build.
+
+## 8. Packaging architecture
+
+The one-folder build is defined by `NovaTag.spec` and `tools/build_windows_portable.py`. The build script requires Windows, builds `dist/NovaTag/NovaTag.exe`, bundles the managed FFmpeg directory under `Dependencies`, checks both FFmpeg executables, and performs a GUI startup smoke test.
+
+The self-extracting launcher in `tools/portable_bootstrap.py` is packaged by the beta-release workflow. It extracts the payload beside the launcher without overwriting existing files, then starts the application. The manual Windows build workflow and beta-release workflow are separate.
+
+A successful build/smoke test is not a substitute for clean-folder and relocated-folder acceptance. See [PORTABLE-RELEASE-CHECKLIST.md](PORTABLE-RELEASE-CHECKLIST.md).
