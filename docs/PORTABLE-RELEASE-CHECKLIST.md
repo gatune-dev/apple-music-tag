@@ -4,7 +4,7 @@
 **Latest code revision:** `b68cb3327412742dead30e810d9350045d584eb9` (subsequent commits are documentation-only)  
 **Authority:** [PROJECT-STATUS.md](../PROJECT-STATUS.md)
 
-This checklist covers the final source-hardening and portable release gates. Do not mark an item passed merely because a build script or workflow exists. The album-matching checks below are a source-level correctness prerequisite, not optional packaging polish.
+This checklist covers the remaining local-metadata source-hardening and portable release gates. Do not mark an item passed merely because a build script or workflow exists. Featured-suffix normalization is intentional and is not a release blocker.
 
 ## 1. Pre-packaging source correctness
 
