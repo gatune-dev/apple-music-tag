@@ -8,12 +8,13 @@ This checklist covers the remaining local-metadata source-hardening and portable
 
 ## 1. Pre-packaging source correctness
 
-- [ ] Compare explicit featured-artist credits separately from normalized track-title cores.
-- [ ] Preserve the valid case where the local title omits a featured suffix that Apple supplies.
-- [ ] Reject automatic selection when both local and Apple titles contain different explicit featured credits.
-- [ ] Treat missing/mixed ALBUM and ALBUMARTIST coverage as uncertain evidence; preserve the legitimate compilation/no-album-artist case.
-- [ ] Add regression coverage for incomplete metadata, mixed album-artist/track-artist coverage, mismatched featured credits and the review/no-write outcome.
+- [ ] Preserve per-file ALBUM and ALBUMARTIST coverage (including missing values) during local album inspection.
+- [ ] Reconcile files with ALBUMARTIST against files that only have track ARTIST instead of silently ignoring the fallback subset.
+- [ ] Distinguish incomplete album-artist tagging from a legitimate compilation/no-album-artist case.
+- [ ] Add regression coverage for partially populated ALBUM, partially populated ALBUMARTIST, mixed ALBUMARTIST/ARTIST coverage, conflicting values and the review/no-write outcome.
 - [ ] Run the full unit/integration suite and Prek after the fix.
+
+Do not change the intentional rule that compares normalized core titles while ignoring optional featured-artist suffix differences. Keep the test where Apple supplies a suffix absent from local titles.
 
 See [ALBUM-MATCHING-TEST-PLAN.md](ALBUM-MATCHING-TEST-PLAN.md).
 
