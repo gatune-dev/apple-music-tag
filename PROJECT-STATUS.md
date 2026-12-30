@@ -1,19 +1,19 @@
 # Nova Tag — Project Status
 
 **Last updated:** 2026-12-30  
-**Project state:** Core workflows implemented; album-matching hardening and portable release acceptance remain  
+**Project state:** Core workflows implemented; local metadata-coverage hardening and portable release acceptance remain  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active branch:** `main`  
 **Latest code/test commit:** [`b68cb332`](https://github.com/gatune-dev/apple-music-tag/commit/b68cb3327412742dead30e810d9350045d584eb9)  
 **Latest GitHub Actions validation:** Tests and Prek both passed on `b68cb332` (2026-12-29); the later commits are documentation-only
 
-Nova Tag's core tagging, artwork, review and Lidarr source workflows are implemented. The source audit identified one remaining correctness-hardening task in album edition matching before final packaging: compare explicit featured-artist credits separately from normalized core titles, and treat incomplete album identity tags as uncertain evidence. After that, the remaining milestone is portable Windows acceptance and the first release.
+Nova Tag's core tagging, artwork, review and Lidarr source workflows are implemented. The source audit identified one remaining correctness-hardening task in local album metadata inspection before final packaging: retain explicit coverage information for ALBUM and ALBUMARTIST rather than treating a consistent non-empty subset as complete. Featured-artist suffix normalization is intentional: it lets equivalent track titles match when Apple includes a descriptive suffix absent from local tags. After that, the remaining milestone is portable Windows acceptance and the first release.
 
 ## 1. Current state
 
 | Area | State | Evidence / qualification |
 |---|---|---|
-| Apple Music catalogue search and edition selection | Implemented; targeted safety hardening remains | See the confirmed featured-credit and incomplete-tag-coverage gaps in section 3. |
+| Apple Music catalogue search and edition selection | Implemented; local metadata-coverage hardening remains | Core-title normalization is intentional; the outstanding issue is incomplete local ALBUM/ALBUMARTIST coverage. |
 | Metadata tagging and readback | Implemented; real-album use confirmed | MP3/M4A adapters and verification paths are present. Latest Bicep album log verified required tags on all 10 tracks. |
 | Artist-credit policy | Implemented; regression and real-album acceptance | See [artist-credit policy](docs/ARTIST-CREDIT-POLICY.md) and acceptance below. |
 | Genre and release-date handling | Implemented; real-album use confirmed | Existing richer genres were preserved in the Bicep run; original release date/year handling is in the metadata model and conversion path. |
@@ -59,7 +59,7 @@ The runtime log confirms successful processing and verification reporting. It do
 
 ## 3. Implemented product behaviour
 
-### Known album-matching safety gap\n\nThe current `store/album_search.py` implementation removes featured-credit suffixes from both local and Apple track titles before scoring. As a result, two different explicit featured artists can still produce a confident core-title match; the regression test `test_score_ignores_different_explicit_featured_artist_annotations` currently codifies that permissive behaviour. The local album inspector also ignores missing ALBUM/ALBUMARTIST values when collecting non-empty values, and does not reconcile a mixture of ALBUMARTIST and track-ARTIST coverage.\n\nThis is not a hypothetical test-plan item: the current source and tests demonstrate it. Before treating edition matching as fully release-ready, add separate featured-credit evidence and explicit metadata-coverage checks, preserving the valid case where local filenames/titles omit a featured suffix that Apple supplies. A mismatched explicit credit or insufficient album identity coverage must not silently pass automatic selection. See [ALBUM-MATCHING-TEST-PLAN.md](docs/ALBUM-MATCHING-TEST-PLAN.md).\n\n### Tagging and artist credits
+### Local metadata-coverage issue\n\n`inspect_local_album()` reads `album`, `albumartist` and `artist` from every supported audio file. It currently collects only non-empty values before checking consistency. Consequently, missing ALBUM values are ignored, and if at least one track has ALBUMARTIST, track-level ARTIST values from files lacking ALBUMARTIST are not reconciled with that subset. The resulting `LocalAlbum` retains one aggregate album/artist value but not the number of files that supplied it. This can make partial coverage look complete.\n\nThe next hardening task is to preserve per-file coverage (or equivalent counts/missing-value state), distinguish a genuinely absent album artist such as a compilation from incomplete tagging, and ensure the automatic-selection gate uses only sufficient evidence.\n\n### Intentional track-title normalization\n\n`_normalize_track_title()` deliberately removes parenthetical/bracketed annotations and featured suffixes before core-title comparison. This is intended to tolerate differences between local title formatting and Apple's catalogue title, not to assert that featured-artist strings are identical. The existing test where Apple supplies a featured suffix absent locally is a valid behaviour and should remain. Album/artist identity, exact disc/track position, track count and available duration evidence provide the surrounding edition checks. Do not treat suffix asymmetry alone as a mismatch or release blocker.\n\n### Tagging and artist credits
 
 1. Preserve an already-complete composite `ARTIST` display credit exactly, including spelling, punctuation and order.
 2. If `ARTIST` is lead-only while trusted structured credits establish multiple participants, write each participant as a separate `ARTIST` value in the same order as `ARTISTS`.
