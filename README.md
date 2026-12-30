@@ -12,9 +12,9 @@ Nova Tag is a Windows desktop application for reviewing and preparing music albu
 - Lidarr import monitoring, event handling, deferred FIFO queueing, user-controlled resumption and diagnostic logging.
 - Windows dependency management and portable packaging/build tooling.
 
-The core source workflows and automated regression suite are in place. A targeted album-matching safety gap remains: explicit featured-artist mismatches can currently be normalized away, and incomplete album/album-artist tag coverage is not consistently treated as uncertain. The latest GitHub Actions run on the current code revision passed unit and integration test tasks on Python 3.12, 3.13, 3.14 and 3.15; the corresponding Prek run also passed.
+The core source workflows and automated regression suite are in place. The album matcher intentionally compares normalized track-title cores, allowing Apple catalogue suffixes such as featured credits to differ from local title formatting. A separate local-tag coverage issue remains: missing ALBUM/ALBUMARTIST values are not consistently represented as incomplete evidence. The latest GitHub Actions run on the current code revision passed unit and integration test tasks on Python 3.12, 3.13, 3.14 and 3.15; the corresponding Prek run also passed.
 
-**Release status:** Nova Tag is not yet a stable release. Before final portable acceptance, close the known album-matching safety gap, then validate clean-folder/relocated-folder operation and the packaged Lidarr hand-off.
+**Release status:** Nova Tag is not yet a stable release. Before final portable acceptance, close the local album-metadata coverage issue, then validate clean-folder/relocated-folder operation and the packaged Lidarr hand-off.
 
 ## Documentation
 
