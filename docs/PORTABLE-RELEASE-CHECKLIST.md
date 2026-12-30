@@ -1,12 +1,23 @@
 # Nova Tag — Portable Windows release checklist
 
 **Status:** Packaging implementation exists; final portable acceptance is pending.  
-**Current source:** `main` at `b68cb3327412742dead30e810d9350045d584eb9`  
+**Latest code revision:** `b68cb3327412742dead30e810d9350045d584eb9` (subsequent commits are documentation-only)  
 **Authority:** [PROJECT-STATUS.md](../PROJECT-STATUS.md)
 
 This checklist covers the final source-hardening and portable release gates. Do not mark an item passed merely because a build script or workflow exists. The album-matching checks below are a source-level correctness prerequisite, not optional packaging polish.
 
-## 1. Pre-packaging source correctness\n\n- [ ] Compare explicit featured-artist credits separately from normalized track-title cores.\n- [ ] Preserve the valid case where the local title omits a featured suffix that Apple supplies.\n- [ ] Reject automatic selection when both local and Apple titles contain different explicit featured credits.\n- [ ] Treat missing/mixed ALBUM and ALBUMARTIST coverage as uncertain evidence; preserve the legitimate compilation/no-album-artist case.\n- [ ] Add regression coverage for incomplete metadata, mixed album-artist/track-artist coverage, mismatched featured credits and the review/no-write outcome.\n- [ ] Run the full unit/integration suite and Prek after the fix.\n\nSee [ALBUM-MATCHING-TEST-PLAN.md](ALBUM-MATCHING-TEST-PLAN.md).\n\n## 2. Build outputs and workflows
+## 1. Pre-packaging source correctness
+
+- [ ] Compare explicit featured-artist credits separately from normalized track-title cores.
+- [ ] Preserve the valid case where the local title omits a featured suffix that Apple supplies.
+- [ ] Reject automatic selection when both local and Apple titles contain different explicit featured credits.
+- [ ] Treat missing/mixed ALBUM and ALBUMARTIST coverage as uncertain evidence; preserve the legitimate compilation/no-album-artist case.
+- [ ] Add regression coverage for incomplete metadata, mixed album-artist/track-artist coverage, mismatched featured credits and the review/no-write outcome.
+- [ ] Run the full unit/integration suite and Prek after the fix.
+
+See [ALBUM-MATCHING-TEST-PLAN.md](ALBUM-MATCHING-TEST-PLAN.md).
+
+## 2. Build outputs and workflows
 
 - [x] PyInstaller one-folder definition exists in `NovaTag.spec`.
 - [x] Windows build script exists in `tools/build_windows_portable.py`.
