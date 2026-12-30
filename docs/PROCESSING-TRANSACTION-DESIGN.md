@@ -1,6 +1,6 @@
 # Nova Tag | Enhanced Apple Music Tagging — Album transaction design (proposal)
 
-**Status:** Design proposal only. Not implemented or yet validated on Windows.
+**Status:** Design proposal/reference only. This document describes a desired safety model, not a claim that the current application implements every journal, rollback, crash-recovery or independent-reader guarantee below. Consult [IMPLEMENTATION-ARCHITECTURE.md](IMPLEMENTATION-ARCHITECTURE.md) for the as-built source map and [PROJECT-STATUS.md](../PROJECT-STATUS.md) for current evidence.
 **Scope:** Windows desktop application on one PC, normally used by one current user. Lidarr is configured to run its import handling only after import. GUI, Lidarr, timers and other launchers may still invoke the same album workflow.
 
 This document translates the source audit into a concrete safety model. It deliberately avoids requiring users to manage backup copies. Temporary rollback material is internal transaction state and is removed only after a successful, verified commit.

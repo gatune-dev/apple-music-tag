@@ -1,6 +1,6 @@
 # Nova Tag | Enhanced Apple Music Tagging — Metadata interoperability test plan
 
-**Status:** Test design proposal. No source changes or test executions are represented here.
+**Status:** Synthetic-fixture and independent-reader test matrix. It is not an execution report and must not be read as proof that every listed field is interoperable across ExifTool, Mp3tag and Navidrome. Current real-file evidence and known validation limits are recorded in [PROJECT-STATUS.md](../PROJECT-STATUS.md).
 **Scope:** Synthetic MP3/M4A files only. Never use the user's music library as a reproduction fixture.
 
 ## 1. Purpose

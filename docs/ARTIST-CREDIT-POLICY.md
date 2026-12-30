@@ -1,6 +1,6 @@
 # Nova Tag | Enhanced Apple Music Tagging — Artist-credit policy
 
-**Status:** Product requirement and implementation specification. This document defines the required behaviour; it does not claim the current implementation passes.
+**Status:** Active product contract. The implementation and regression coverage are present; real-album acceptance is recorded in [PROJECT-STATUS.md](../PROJECT-STATUS.md). This document defines required semantic behaviour and edge cases; it is not a substitute for the test evidence in the status record.
 
 ## 1. Source-of-truth responsibilities
 

@@ -1,6 +1,6 @@
 # Nova Tag | Enhanced Apple Music Tagging — Album matching and edition-selection test plan
 
-**Status:** Design/test specification only. No current implementation is claimed to pass all cases.
+**Status:** Regression test matrix and product acceptance specification. It is not a standalone execution report and does not mean every listed edge case has passed. Current implementation and validation evidence are recorded in [PROJECT-STATUS.md](../PROJECT-STATUS.md); automated matching coverage lives under `tests/store/` and the review/command tests.
 **Test data:** Synthetic local audio metadata and fixed Apple API response fixtures only.
 
 ## 1. Automatic-selection contract
