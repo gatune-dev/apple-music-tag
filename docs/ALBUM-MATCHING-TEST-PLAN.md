@@ -30,23 +30,17 @@ Add synthetic fixtures where:
 
 Define explicit coverage counts for album title, album artist and year. Do not use partial coverage as if it were complete evidence. If identity coverage is insufficient for the automatic-selection gate, return NEEDS_REVIEW; do not silently infer that missing tags agree with the populated ones. Preserve the compilation exception as an explicit case.
 
-## 3. Track title and featured-credit matching
+## 3. Track title and featured-suffix normalization
 
-The current matcher removes featured-artist suffixes from both local and Apple titles before comparing the title core. This is useful when local files omit a suffix that Apple provides, but it can also make two different featured credits look identical.
-
-Use separate evidence:
-- **Core title:** compare the title after removing an optional featured-credit suffix, while retaining meaningful distinctions such as Live, Remix, Radio Edit and version numbers.
-- **Featured-credit evidence:** separately detect whether each side has an explicit featured credit and compare the credited names without splitting punctuation.
+The matcher intentionally compares normalized core titles rather than requiring exact equality of optional title annotations. Apple catalogue titles may include `(feat. Artist)`, version labels or other bracketed presentation details that local files omit. This increases the chance of identifying the correct edition when the recording and track position are otherwise consistent.
 
 Required behaviour:
-1. Neither side has a featured credit: normal core-title match.
-2. Local title has no featured credit; Apple title has one: allow core-title matching, retain the full Apple title for tagging and report that Apple supplied the fuller title.
-3. Both sides have the same featured credit: match.
-4. Both sides have different explicit featured credits: do not treat them as equivalent; mark a material mismatch and require manual review or disqualify automatic selection.
-5. Local title has a featured credit but Apple title does not: treat the missing credit as unresolved and require review unless another trusted structured source proves the Apple edition's credit is complete.
-6. Featured artist names may contain punctuation or be identical across distinct IDs. Do not split punctuation or assume the same display text means the same identity.
+1. A local core title and Apple core title that match should remain eligible even if only one side includes an optional featured suffix.
+2. Keep the full selected Apple title for final tagging; normalization is for matching, not destructive title rewriting.
+3. Preserve meaningful version distinctions where they are not merely optional presentation annotations (for example, Live, Remix, Radio Edit and materially different versions).
+4. Do not split featured-artist display strings on punctuation or infer identities from title text during core-title comparison. Artist identity enrichment is handled by the separate metadata/artist-credit workflow.
 
-The final TITLE written to the file must still use the full selected Apple title, including its featured suffix where present. Filename and embedded TITLE must derive from the same selected title and both be verified after save.
+The matcher does not claim to independently prove that two different explicit featured suffixes identify the same contributors. That is a deliberate limitation of the core-title score, not by itself a reason to reject a candidate when artist, album, track count, position and duration evidence support it.
 
 ## 4. Position, count and duration cases
 
@@ -87,12 +81,12 @@ For a synthetic album, record the candidate list, per-track comparison, album me
 
 ## 7. Confirmed current implementation gap
 
-The source review confirms these are active implementation behaviours, not hypothetical cases:
+The source review confirms the following active local-metadata behaviours:
 
-- Local inspection collects only non-empty album title, album-artist and year values before checking consistency. Missing values are therefore ignored; a single populated track can supply the album identity used by the candidate scorer.
-- If any track has an ALBUMARTIST value, the current inspection derives the album artist from that subset and does not reconcile it with tracks that have only track-level ARTIST values. This can conceal incomplete or mixed metadata coverage.
-- The title normalizer removes explicit featured-credit suffixes from both local and Apple titles before scoring. The score therefore does not currently distinguish different named featured artists when the core title is the same.
-- Duplicate local/Apple disc-track positions are already represented as an ambiguity flag and block confident selection. Keep that protection while adding the missing metadata-coverage and featured-credit gates.
-- Existing local tests cover ordinary complete tags, conflicting album-artist values and compilation-style missing album artist. They do not yet exercise partially populated album identity, mixed ALBUMARTIST/ARTIST coverage, featured-credit mismatch or the complete end-to-end manual-review/no-write result for those cases.
+- Local inspection collects only non-empty album title, album-artist and year values before checking consistency. Missing values are ignored; one populated track can supply the album identity used by the candidate scorer.
+- If any track has an ALBUMARTIST value, inspection derives the album artist from that subset and does not reconcile it with tracks that have only track-level ARTIST values. This can conceal incomplete or mixed metadata coverage.
+- The title normalizer removes optional featured-credit suffixes before core-title scoring. This is intentional and supports matching when Apple supplies a suffix absent locally; do not treat it as an outstanding defect.
+- Duplicate local/Apple disc-track positions are already represented as an ambiguity flag and block confident selection. Keep that protection while adding metadata-coverage checks.
+- Existing local tests cover ordinary complete tags, conflicting album-artist values and compilation-style missing album artist. They do not yet exercise partially populated album identity, mixed ALBUMARTIST/ARTIST coverage or the complete end-to-end manual-review/no-write result for incomplete coverage.
 
 The remaining repair is to add explicit local metadata-coverage state before the confident-candidate selector can return an automatic choice. A candidate must not pass merely because the non-empty subset happens to agree. No featured-credit comparison change is required for the intended core-title matching policy.
