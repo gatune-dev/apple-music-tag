@@ -4,7 +4,6 @@
 **Project state:** Core workflows implemented; album-matching hardening and portable release acceptance remain  
 **Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
 **Active branch:** `main`  
-**Current main commit:** [`6b46e6d`](https://github.com/gatune-dev/apple-music-tag/commit/6b46e6d09c3665bd88f9163c0673789966d88605) — document album-matching release blocker  
 **Latest code/test commit:** [`b68cb332`](https://github.com/gatune-dev/apple-music-tag/commit/b68cb3327412742dead30e810d9350045d584eb9)  
 **Latest GitHub Actions validation:** Tests and Prek both passed on `b68cb332` (2026-12-29); the later commits are documentation-only
 
