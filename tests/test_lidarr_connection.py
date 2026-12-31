@@ -418,7 +418,7 @@ def test_lidarr_script_diagnostics_includes_cmd_output_for_space_path_failures()
                 "time": "2026-12-27T22:50:00Z",
                 "level": "Debug",
                 "logger": "cmd.exe",
-                "message": "'E:\\Navidrome\\Tools\\Nova' is not recognized as an internal or external command",
+                "message": "'<MOCK_INSTALL_DIRECTORY>\\Nova' is not recognized as an internal or external command",
                 "exception": None,
             }]})
         if "level=error" in request.full_url:
