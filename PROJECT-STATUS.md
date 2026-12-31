@@ -32,8 +32,8 @@ Nova Tag's core tagging, artwork, review and Lidarr source workflows are impleme
 
 The latest commit is `b68cb3327412742dead30e810d9350045d584eb9`.
 
-- [Tests workflow](https://github.com/gatune-dev/apple-music-tag/actions/runs/52638478887): successful. All four Python matrix jobs (3.12, 3.13, 3.14 and 3.15) completed unit-test, integration-test and report steps successfully.
-- [Prek workflow](https://github.com/gatune-dev/apple-music-tag/actions/runs/52638478904): successful. The configured workflow skips `ty`; do not interpret this as a passing type-check run.
+- Tests workflow: successful. All four Python matrix jobs (3.12, 3.13, 3.14 and 3.15) completed unit-test, integration-test and report steps successfully.
+- Prek workflow: successful. The configured workflow skips `ty`; do not interpret this as a passing type-check run.
 - Latest recorded local test result in the project work: 457 unit tests and 6 integration tests passed. This is separate from the GitHub Actions evidence above.
 
 ### Real album: JOYRYDE — *BRAVE*
@@ -122,7 +122,7 @@ After the coverage fix:
 
 ## 6. Repository and development rules
 
-- This repository and `main` are authoritative: [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag).
+- The designated repository and `main` branch are authoritative.
 - Use `main` as the sole active development branch.
 - Preserve the existing `apit` Python import namespace and CLI/package metadata for now. The desktop product/executable is Nova Tag; changing the underlying package name is a separate compatibility/migration decision and is not required for portable packaging.
 - Do not create backups automatically before every code change. Assess risk and ask first when a separate backup is genuinely relevant.
