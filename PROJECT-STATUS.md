@@ -2,9 +2,6 @@
 
 **Last updated:** 2026-12-30  
 **Project state:** Core workflows implemented; local metadata-coverage hardening and portable release acceptance remain  
-**Active repository:** [gatune-dev/apple-music-tag](https://github.com/gatune-dev/apple-music-tag)  
-**Active branch:** `main`  
-**Latest code/test commit:** [`b68cb332`](https://github.com/gatune-dev/apple-music-tag/commit/b68cb3327412742dead30e810d9350045d584eb9)  
 **Latest GitHub Actions validation:** Tests and Prek both passed on `b68cb332` (2026-12-29); the later commits are documentation-only
 
 Nova Tag's core tagging, artwork, review and Lidarr source workflows are implemented. The source audit identified one remaining correctness-hardening task in local album metadata inspection before final packaging: retain explicit coverage information for ALBUM and ALBUMARTIST rather than treating a consistent non-empty subset as complete. Featured-artist suffix normalization is intentional: it lets equivalent track titles match when Apple includes a descriptive suffix absent from local tags. After that, the remaining milestone is portable Windows acceptance and the first release.
