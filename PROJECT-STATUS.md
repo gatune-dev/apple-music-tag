@@ -137,9 +137,9 @@ After the coverage fix:
 
 ## 7. Related intake workflow — Soularr (separate project)
 
-The separate private repository [gatune-dev/soularr-private-repo](https://github.com/gatune-dev/soularr-private-repo) contains the Soularr intake script. Its Incomplete-folder cleanup implementation and regression tests are present, but live Windows/slskd runtime confirmation remains a separate task. It is not a Nova Tag release blocker.
+A separate intake workflow may be used alongside Nova Tag. Its repository, local configuration and filesystem locations are intentionally not identified in this public project status document.
 
-User's current paths:
-- slskd Incomplete: `E:\Navidrome\Tools\Lidarr\Incoming\Incomplete`
-- slskd Completed: `E:\Navidrome\Tools\Lidarr\Incoming\Completed`
-- Lidarr Music Control: `E:\Navidrome\Tools\Lidarr\Music Control`
+Example local paths shown in public-facing documentation or examples must use fictional placeholders, such as:
+- Input folder: `<MOCK_INPUT_DIRECTORY>`
+- Completed folder: `<MOCK_COMPLETED_DIRECTORY>`
+- Staging folder: `<MOCK_STAGING_DIRECTORY>`
